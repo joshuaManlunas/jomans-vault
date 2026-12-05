@@ -62,7 +62,10 @@ const toolResult = (data: Record<string, unknown>): CallToolResult => ({
 });
 
 const createServer = (context: Context): McpServer => {
-  const server = new McpServer({ name: "jomans-vault", version: "1.0.0" });
+  const server = new McpServer(
+    { name: "jomans-vault", version: "1.0.0" },
+    { capabilities: { tools: { listChanged: false } } }
+  );
   server.registerTool(
     "list_keys",
     {
@@ -269,6 +272,7 @@ export const createVaultMcpHandler = ({
         }
       } else {
         response = httpError(401, -32_001, "Unauthorized");
+        response.headers.set("WWW-Authenticate", "Bearer");
       }
     }
     response.headers.set("Cache-Control", "private, no-store");
