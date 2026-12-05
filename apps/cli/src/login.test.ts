@@ -419,6 +419,12 @@ test("URL precedence, normalization, usage errors and help (table driven)", asyn
       message: 'Invalid vault URL "ftp://x": use an http:// or https:// URL.',
     },
     {
+      args: ["login", "--url", "http://vault.example.com"],
+      code: 2,
+      message:
+        'Invalid vault URL "http://vault.example.com": use https:// for non-loopback hosts',
+    },
+    {
       args: ["login", "--url", "not a url"],
       code: 2,
       message: 'Invalid vault URL "not a url": use an http:// or https:// URL.',
