@@ -200,7 +200,7 @@ jv get DATABASE_URL --project my-app --env development
 jv set <KEY> [<value> | -] [--project <p>] [--env <e>] [--url <u>]
 ```
 
-Store a value, creating a new version. Values must be valid UTF-8 text and at most 64 KiB (65,536 bytes).
+Store a value, creating a new version. Values must be valid UTF-8 text and at most 64 KiB (65,536 bytes). Each secret keeps its newest 100 versions; older versions are deleted. Secret writes are limited to 300 per minute per user, across their session and API keys; see [write limits](/docs/security-model#secret-write-limits-and-version-retention).
 
 `jv set KEY -` reads stdin unchanged, including a trailing newline. Use `printf '%s'` to pipe a value without adding a newline:
 
@@ -236,7 +236,7 @@ jv rm OLD_TOKEN --project my-app --env development
 jv history <KEY> [--project <p>] [--env <e>] [--url <u>]
 ```
 
-List the secret's versions with creation times and actor types and IDs. No version values are printed.
+List the secret's retained versions (the newest 100) with creation times and actor types and IDs. No version values are printed.
 
 Flags: `--project`, `--env`, `--url`, `--help`. Required key permission: `read`, scoped to the project and environment.
 

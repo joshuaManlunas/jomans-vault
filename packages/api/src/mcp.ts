@@ -48,6 +48,10 @@ const toolError = (error: unknown): CallToolResult => {
         text = "Invalid input";
         break;
       }
+      case "TOO_MANY_REQUESTS": {
+        text = "Too many requests";
+        break;
+      }
       default: {
         break;
       }

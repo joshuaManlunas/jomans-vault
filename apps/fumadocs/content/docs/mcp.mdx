@@ -54,7 +54,7 @@ Use a key with only the `read` and/or `write` permissions and environments the a
 
 ### Limits
 
-Request bodies are limited to 128 KiB (131,072 bytes); larger bodies receive `413`. Each API key allows 120 requests per minute. Requests that fail authentication allow 30 requests per minute per client IP. A limited caller receives `429` with a `Retry-After` header giving the seconds to wait. Counters are per server process and reset on restart.
+Request bodies are limited to 128 KiB (131,072 bytes); larger bodies receive `413`. Each API key allows 120 requests per minute. Requests that fail authentication allow 30 requests per minute per client IP. A limited caller receives `429` with a `Retry-After` header giving the seconds to wait. Counters are per server process and reset on restart. `set_secret` also counts against the owner's limit of 300 secret writes per minute shared with their session and other keys; when it is reached, the tool returns the error `Too many requests` (see [Security model](/docs/security-model#secret-write-limits-and-version-retention)).
 
 The per-IP limit uses the same client address as audit events, which comes from client-supplied forwarding headers unless a trusted proxy sets them; see the [Security model](/docs/security-model).
 
