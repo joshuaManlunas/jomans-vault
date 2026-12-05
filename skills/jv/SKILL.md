@@ -60,19 +60,21 @@ The path to plaintext is `jv get`, `jv export` and the vault's export API. Reach
 
 ## When it fails
 
-Exit 2 is a usage error: fix the arguments. Exit 1 prints an actionable message, and these cases need the human:
+Fix exit-2 usage errors in your own arguments, such as a missing `-` on `set`. Every other failure below needs the human. Bring them the message and the request:
 
-| Message says | Hand to the human |
-| --- | --- |
-| Not logged in, or the key was rejected | Run `jv login` (add `--project` and `--env` to pre-fill the scope). Approval happens in their browser with a pairing code from their terminal. |
-| Lacks a permission or isn't scoped | Run `jv login` and approve the needed permission for this project and environment: `inject` for `run`, `write` for `set`, `delete` for `rm`. |
-| No vault URL, or could not reach the vault | Give the vault URL. `jv` takes it from `--url`, then `JV_URL`, then `jv.json`, then the last login. |
+| Message says | Exit | Hand to the human |
+| --- | --- | --- |
+| No project and environment | 2 | Ask for the slugs, then run `jv link` (step 1). |
+| No vault URL | 2 | Ask for the vault URL. `jv` takes it from `--url`, then `JV_URL`, then `jv.json`, then the last login. |
+| Could not reach the vault | 1 | Confirm the URL in the message is right and the vault is up. |
+| Not logged in, or the key was rejected | 1 | Run `jv login` (add `--project` and `--env` to pre-fill the scope). Approval happens in their browser with a pairing code from their terminal. |
+| Lacks a permission or isn't scoped | 1 | Run `jv login` and approve the needed permission for this project and environment: `read` for `ls` and `history`, `inject` for `run`, `write` for `set`, `delete` for `rm`. |
 
 A `403` means the key can't see the resource. It doesn't mean the resource is missing.
 
 ## MCP
 
-When the `jv` MCP server is connected (`jv mcp`), its `run`, `list` and `set` tools are this skill's branches in tool form, with the same permissions. The remote `/api/mcp` server offers `list_keys` and `set_secret`.
+When the `jv` MCP server is connected (`jv mcp`), its `run` and `list` tools are this skill's branches in tool form, with the same permissions. To store a value, use `jv set KEY -` on stdin. The MCP `set` tool and the remote `/api/mcp` `set_secret` tool take the value as an argument, which puts it in your context, transcripts and logs. Use them only when the human accepts that.
 
 ## Installing jv
 
