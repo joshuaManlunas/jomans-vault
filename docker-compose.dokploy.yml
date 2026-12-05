@@ -2,6 +2,8 @@
 # Dokploy writes the service's Environment tab to .env next to this file; the web build reads it as
 # a BuildKit secret (Varlock validates env at build time) and every service loads it at runtime.
 # No host ports: Dokploy's Traefik routes the configured domain to web:3001.
+# Set TRUSTED_IP_HEADERS in the Environment tab (x-real-ip, or cf-connecting-ip behind Cloudflare);
+# without it every client appears as Traefik. See apps/fumadocs/content/docs/deploy.mdx.
 name: jomans-vault
 
 x-web-build: &web-build

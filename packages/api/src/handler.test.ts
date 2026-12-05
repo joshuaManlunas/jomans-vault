@@ -250,10 +250,9 @@ interface TestUser {
 }
 let userA: TestUser;
 let userB: TestUser;
+const peerAddress = "192.0.2.1";
 const requestMetadata = {
   "User-Agent": "Vault API test",
-  "X-Forwarded-For": " 192.0.2.1 , 192.0.2.2",
-  "X-Real-IP": "192.0.2.3",
 };
 const keyBytes = parseMasterKey(masterKey);
 
@@ -302,7 +301,8 @@ const projectRequest = async (
         "Content-Type": "application/json",
       },
       body: body === undefined ? undefined : JSON.stringify(body),
-    })
+    }),
+    peerAddress
   );
   expect(response.headers.get("Cache-Control")).toBe("private, no-store");
   return response;
@@ -690,22 +690,22 @@ test("RPC projects.create shares the master key and projects with REST", async (
 });
 
 test.each([
-  {
-    headers: new Headers({ "X-Real-IP": "192.0.2.4" }),
-    ip: "192.0.2.4",
-    userAgent: null,
-  },
-  { headers: new Headers(), ip: null, userAgent: null },
+  { clientAddress: "::ffff:192.0.2.4", ip: "192.0.2.4" },
+  { clientAddress: undefined, ip: null },
 ])(
-  "context records fallback request metadata $ip",
-  async ({ headers, ip, userAgent }) => {
+  "context takes the IP from the socket peer, never forwarding headers: $ip",
+  async ({ clientAddress, ip }) => {
     const context = await createContext({
       db,
       auth,
-      headers,
+      headers: new Headers({
+        "X-Forwarded-For": "198.51.100.9",
+        "X-Real-IP": "198.51.100.9",
+      }),
       masterKey: keyBytes,
+      clientAddress,
     });
-    expect(context).toMatchObject({ ip, userAgent });
+    expect(context.ip).toBe(ip);
   }
 );
 
