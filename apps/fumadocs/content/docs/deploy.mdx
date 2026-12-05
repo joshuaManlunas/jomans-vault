@@ -284,6 +284,8 @@ This opens `https://vault.example.com/cli/authorize?request=...` in your browser
 
 Configure remote MCP clients with `https://vault.example.com/api/mcp` and a scoped API key (`Authorization: Bearer <key>` or `x-api-key: <key>`). See the [MCP guide](/docs/mcp) for client config examples.
 
+Run the [post-deploy MCP check](#13-post-deploy-mcp-check) to verify the connection through your proxy.
+
 ## 9. Postgres is not on the host
 
 The production stack does not publish host port 5432. The web service reaches `postgres:5432` over the Compose network. Open a database shell through the container:
@@ -407,3 +409,84 @@ Stored secret values in the database cannot be decrypted without the master key,
 - `ss -tlnp` confirms port `5432` is not bound on the host and port `3001` is bound to `127.0.0.1` only.
 - Create your account at `https://vault.example.com/login`, create a test project and secret, verify reveal/audit log, and test `jv login --url https://vault.example.com`.
 - Verify `VAULT_MASTER_KEY` is backed up separately from your database dump.
+- Run the [post-deploy MCP check](#13-post-deploy-mcp-check) to verify scoped tool calls, audit logging and key revocation.
+
+## 13. Post-deploy MCP check
+
+After deploying or changing your reverse proxy, use a short-lived key and a throwaway environment to check `/api/mcp` end to end. Run the commands on a machine with Claude Code installed, replacing `vault.example.com` with your vault's hostname. Use only dummy data for this check.
+
+### Run the check
+
+1. In the web app at `/projects`, choose **New project**, enter Name `MCP check` and Slug `mcp-check`, then use **Add environment** with Name `check`. At `/settings/api-keys`, choose **New API key**, set Name `mcp-check`, choose a short **Expires** duration, select only that environment under **Scope** and only `read` and `write` under **Permissions**, then **Create API key**.
+
+   Expected: **Copy your new API key** displays the **API key** once. Keep this dialog open until you have entered the key below, then choose **Done**.
+
+2. In Bash, load the key without echoing it or putting its literal value in shell history, then register the HTTP endpoint and check the connection:
+
+   ```sh
+   read -rs -p 'Vault API key: ' VAULT_KEY; printf '\n'
+   claude mcp add --transport http mcp-check https://vault.example.com/api/mcp --header "Authorization: Bearer $VAULT_KEY"
+   claude mcp list
+   ```
+
+   Expected: the `mcp-check` entry reports `✔ Connected`. The default **local** scope stores the header privately in `~/.claude.json` under this project's path. Do not use `--scope project`: it writes the key into the repository's `.mcp.json`. Run the remaining Claude Code commands from this same directory.
+
+3. Start a Claude Code session with `claude` and ask it to make these tool calls in order (approve the calls when prompted):
+
+   ```text
+   Use the mcp-check server only. Call list_keys with project "mcp-check"
+   and environment "check". Then call set_secret with project "mcp-check",
+   environment "check", key "MCP_CHECK" and value "not-a-real-secret".
+   Finally call list_keys again for the same project and environment.
+   ```
+
+   Expected: the first list is empty. `set_secret` returns key `MCP_CHECK` and `version` 1 without echoing the value. The second list shows `MCP_CHECK`, its kind, version 1 and update time, with no value. For a reused environment, make sure it is empty before starting.
+
+4. Open `/audit` in the web app.
+
+   Expected: a row with Action `secret.write`, Actor `mcp-check` (the API key's name), Target `MCP_CHECK`, Project `mcp-check` and Environment `check`.
+
+5. Run the authenticated probe in [Proxy requirements](#proxy-requirements-for-apimcp) below before cleanup; expect `200`. Then remove the client registration:
+
+   ```sh
+   claude mcp remove mcp-check
+   ```
+
+   On the environment page, use **Actions for MCP_CHECK** → **Delete**, then confirm **Delete** in **Delete secret**. At `/settings/api-keys`, use the key's **Revoke** button, then **Revoke** in **Revoke API key**. Run the same authenticated probe again with `$VAULT_KEY` still set.
+
+   Expected: the client registration and secret are removed, and the probe now returns `401` with `Unauthorized`, proving the revoked key is refused. Clear the shell variable:
+
+   ```sh
+   unset VAULT_KEY
+   ```
+
+Keep the empty project and environment for the next check. To remove the project, see `DELETE /api/v1/projects/{project}` in the [API reference](/docs/api); it requires a signed-in session.
+
+### Proxy requirements for /api/mcp
+
+Any reverse proxy in front of the vault must:
+
+- Forward `Authorization` (or `x-api-key`) unchanged. If the key does not reach the endpoint, even a valid key gets `401` with JSON-RPC error `-32001`, `Unauthorized`.
+- Not add an `Origin` header. Requests with `Origin` get `403` with JSON-RPC error `-32600`, `Forbidden`, even with a valid key; this check happens before authentication.
+- Not buffer or rewrite the JSON responses. Check that the probe completes with `Content-Type: application/json` and a JSON-RPC `initialize` result. Buffering may delay completion; rewritten responses may have a different content type or body. The endpoint does not return a special proxy-buffering error.
+
+The Caddy configuration in [section 7](#7-configure-caddy-https-reverse-proxy--docs-hosting) already meets all three requirements.
+
+With the check's key still loaded, print the status, headers and body:
+
+```sh
+curl -sS -i https://vault.example.com/api/mcp \
+  -H "Authorization: Bearer $VAULT_KEY" \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
+  -H 'MCP-Protocol-Version: 2025-11-25' \
+  --data '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"mcp-check","version":"1.0.0"}}}'
+```
+
+Expected outcomes:
+
+- `200` with `Content-Type: application/json` and an `initialize` result: the proxy passes this check. Responses include `Cache-Control: private, no-store` and no `Mcp-Session-Id`; no persistent session or SSE stream is needed.
+- `401` with `-32001`, `Unauthorized`: a valid, unexpired check key did not arrive intact. A missing, invalid or revoked key also returns this result.
+- `403` with `-32600`, `Forbidden`: something added `Origin`.
+
+As negative checks, repeat the probe with `-H "Origin: https://vault.example.com"` added (expect `403`), then without the `Authorization` header (expect `401`). After revocation in step 5, the original authenticated probe must also return `401`.
