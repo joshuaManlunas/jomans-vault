@@ -55,17 +55,16 @@ jv_bin=$(command -v jv || echo "$HOME/.local/bin/jv")
 
 Use the absolute path when `jv` is off `PATH`, including for an MCP `command`. Stock macOS omits `~/.local/bin` from `PATH`.
 
-If the binary is missing, install a published GitHub release on macOS or glibc Linux (x64 or arm64).
+If the binary is missing and a GitHub release is published, install it on macOS or glibc Linux (x64 or arm64).
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/joshuaManlunas/jomans-vault/main/install.sh | sh
 ```
 
-Use `JV_VERSION` to pin a release and `JV_INSTALL_DIR` to choose the install directory. If the installer reports `failed to download` for a missing release or asset, use an existing checkout or clone `https://github.com/joshuaManlunas/jomans-vault.git`. From its root, run the following.
+Use `JV_VERSION` to pin a release and `JV_INSTALL_DIR` to choose the install directory. If the release or asset is unavailable, use Git and Bun to install from source. Run `./scripts/install-jv.sh` from an existing checkout, or clone and install.
 
 ```sh
-bun install --frozen-lockfile && bun run build:cli &&
-  install -d "$HOME/.local/bin" && install -m 755 apps/cli/dist/jv "$HOME/.local/bin/jv"
+git clone https://github.com/joshuaManlunas/jomans-vault && cd jomans-vault && ./scripts/install-jv.sh
 ```
 
 Resolve `jv_bin` again after installation, or set it to the absolute installed path if using a custom directory. Confirm with `"$jv_bin" help`.

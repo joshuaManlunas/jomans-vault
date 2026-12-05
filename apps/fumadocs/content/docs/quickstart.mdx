@@ -77,16 +77,15 @@ Select **Add secret** and enter:
 
 Select **Add secret** to save it. The list shows the key and version metadata.
 
-## Build jv
+## Install jv
 
-Open a second terminal in the repository root. Build the CLI and add its output directory to this terminal's PATH:
+Open a second terminal in the repository root and install the CLI:
 
 ```sh
-bun run build:cli
-export PATH="$PWD/apps/cli/dist:$PATH"
+./scripts/install-jv.sh
 ```
 
-Keep using this terminal for the remaining commands.
+If the script prints a PATH hint, add the install directory to this terminal's `PATH`. Keep using this terminal for the remaining commands.
 
 ## jv login: approve this machine
 
