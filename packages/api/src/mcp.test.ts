@@ -541,7 +541,7 @@ test("unauthenticated causes return identical 401 bodies before parsing MCP with
       const response = await handler(rawRequest(entry));
       expect(response.status).toBe(401);
       expect(response.headers.get("Cache-Control")).toBe("private, no-store");
-      expect(response.headers.has("WWW-Authenticate")).toBe(false);
+      expect(response.headers.get("WWW-Authenticate")).toBe("Bearer");
       expect(await response.text()).toBe(
         '{"jsonrpc":"2.0","error":{"code":-32001,"message":"Unauthorized"},"id":null}'
       );
@@ -559,58 +559,88 @@ test("Origin is rejected before authentication or MCP parsing", async () => {
       );
       expect(response.status).toBe(403);
       expect(response.headers.get("Cache-Control")).toBe("private, no-store");
-      expect(await response.json()).toEqual({
-        jsonrpc: "2.0",
-        error: { code: -32_600, message: "Forbidden" },
-        id: null,
-      });
+      expect(response.headers.has("WWW-Authenticate")).toBe(false);
+      expect(await response.text()).toBe(
+        '{"jsonrpc":"2.0","error":{"code":-32600,"message":"Forbidden"},"id":null}'
+      );
     })
   );
   expect(await snapshot()).toEqual(before);
 });
 
-test("2025 initialize is stateless JSON and unsupported methods return 405", async () => {
-  const headers = {
-    Authorization: `Bearer ${keys.all.key}`,
-    Accept: "application/json, text/event-stream",
-    "MCP-Protocol-Version": "2025-11-25",
-  };
+test.each(["2025-03-26", "2025-06-18", "2025-11-25"])(
+  "%s initialize declares exact capabilities, is stateless JSON and unsupported methods return 405",
+  async (protocolVersion) => {
+    const headers = {
+      Authorization: `Bearer ${keys.all.key}`,
+      Accept: "application/json, text/event-stream",
+      "MCP-Protocol-Version": protocolVersion,
+    };
+    const response = await handler(
+      rawRequest(
+        headers,
+        "POST",
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "initialize",
+          params: {
+            protocolVersion,
+            capabilities: {},
+            clientInfo: { name: "legacy-test", version: "1.0.0" },
+          },
+        })
+      )
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Type")).toContain("application/json");
+    expect(response.headers.has("Mcp-Session-Id")).toBe(false);
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+    const body = await response.json();
+    const { result } = z
+      .object({ result: z.object({ capabilities: z.unknown() }) })
+      .parse(body);
+    expect(result.capabilities).toEqual({ tools: { listChanged: false } });
+    expect(body).toMatchObject({
+      result: {
+        protocolVersion,
+        serverInfo: { name: "jomans-vault", version: "1.0.0" },
+      },
+    });
+    await Promise.all(
+      ["GET", "DELETE"].map(async (method) => {
+        const unsupported = await handler(rawRequest(headers, method));
+        expect(unsupported.status).toBe(405);
+        expect(unsupported.headers.get("Cache-Control")).toBe(
+          "private, no-store"
+        );
+      })
+    );
+  }
+);
+
+test("modern server/discover declares exact capabilities", async () => {
   const response = await handler(
     rawRequest(
-      headers,
+      {
+        Authorization: `Bearer ${keys.all.key}`,
+        "MCP-Protocol-Version": "2026-07-28",
+        "Mcp-Method": "server/discover",
+      },
       "POST",
       JSON.stringify({
         jsonrpc: "2.0",
         id: 1,
-        method: "initialize",
-        params: {
-          protocolVersion: "2025-11-25",
-          capabilities: {},
-          clientInfo: { name: "legacy-test", version: "1.0.0" },
-        },
+        method: "server/discover",
+        params: { _meta: modernMeta },
       })
     )
   );
   expect(response.status).toBe(200);
-  expect(response.headers.get("Content-Type")).toContain("application/json");
-  expect(response.headers.has("Mcp-Session-Id")).toBe(false);
-  expect(response.headers.get("Cache-Control")).toBe("private, no-store");
-  expect(await response.json()).toMatchObject({
-    result: {
-      protocolVersion: "2025-11-25",
-      capabilities: { tools: {} },
-      serverInfo: { name: "jomans-vault", version: "1.0.0" },
-    },
-  });
-  await Promise.all(
-    ["GET", "DELETE"].map(async (method) => {
-      const unsupported = await handler(rawRequest(headers, method));
-      expect(unsupported.status).toBe(405);
-      expect(unsupported.headers.get("Cache-Control")).toBe(
-        "private, no-store"
-      );
-    })
-  );
+  const { result } = z
+    .object({ result: z.object({ capabilities: z.unknown() }) })
+    .parse(await response.json());
+  expect(result.capabilities).toEqual({ tools: { listChanged: false } });
 });
 
 test("legacy clients list and set through the same tools with JSON-only responses", async () => {
