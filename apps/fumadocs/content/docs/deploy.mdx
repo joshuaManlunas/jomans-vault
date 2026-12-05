@@ -278,7 +278,13 @@ With Git and Bun available, install from a checkout of the vault repository:
 ./scripts/install-jv.sh
 ```
 
-The build also writes the Varlock plugin to `apps/cli/dist/varlock-plugin.cjs`. See [CLI installation](/docs/cli#install) for the clone command, install locations and updates.
+The build also writes the Varlock plugin to `apps/cli/dist/varlock-plugin.cjs`. On CI runners or hosts without Bun, install a release binary instead:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/joshuaManlunas/jomans-vault/main/install.sh | sh
+```
+
+See [CLI installation](/docs/cli#install) for the clone command, install locations, pinning a release and updates.
 
 ### Log in to your production vault
 
