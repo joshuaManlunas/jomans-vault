@@ -5,7 +5,21 @@ description: Commands, flags, permissions and exit codes for jv.
 
 ## Install
 
-Install the latest release (no Bun or repository checkout required):
+### Build from source
+
+Install with Git and [Bun](https://bun.sh). The build needs no `.env`, environment variables, Postgres or published GitHub release.
+
+```sh
+git clone https://github.com/joshuaManlunas/jomans-vault && cd jomans-vault && ./scripts/install-jv.sh
+```
+
+The script finds the repository from its own location, so you can run it from any working directory. It runs `bun install --frozen-lockfile` and `bun run build:cli`, then copies `apps/cli/dist/jv` to `$HOME/.local/bin/jv` with mode `755`. Set `JV_INSTALL_DIR` to choose another directory. An unset or empty value uses `$HOME/.local/bin`.
+
+The script checks the installed binary with `jv help` and prints a PATH hint if needed. To update, run `git pull` in your checkout and run the script again.
+
+### Install a release binary
+
+Install the latest [GitHub release](https://github.com/joshuaManlunas/jomans-vault/releases) without Bun or a repository checkout:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/joshuaManlunas/jomans-vault/main/install.sh | sh
@@ -19,6 +33,8 @@ The script verifies SHA-256 against the release's `SHA256SUMS` and refuses to in
 curl -fsSL https://raw.githubusercontent.com/joshuaManlunas/jomans-vault/main/install.sh | JV_VERSION=v0.1.0 sh
 curl -fsSL https://raw.githubusercontent.com/joshuaManlunas/jomans-vault/main/install.sh | JV_INSTALL_DIR="$HOME/bin" sh
 ```
+
+### Connect to your vault
 
 Log in to your vault (replace the example with your vault origin):
 
@@ -40,10 +56,6 @@ Then configure your MCP client to start the local stdio server:
 ```
 
 See [Local stdio server](/docs/mcp#local-stdio-server) for project and environment selection.
-
-### Build from source
-
-Build the executable with `bun run build:cli` from the repository root. The binary is `apps/cli/dist/jv`; the examples below assume it is on your `PATH` as `jv`.
 
 ## Configuration
 

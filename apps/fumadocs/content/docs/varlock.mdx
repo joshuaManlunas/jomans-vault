@@ -3,7 +3,7 @@ title: Varlock plugin
 description: Resolve vault values in your Varlock schema with jv().
 ---
 
-The local `jv()` plugin loads an environment's secrets using your existing `jv login` credential. Install the `jv` CLI, put it on `PATH`, and log in to your vault before loading the schema:
+The local `jv()` plugin loads an environment's secrets using your existing `jv login` credential. Follow the [CLI installation instructions](/docs/cli#install), put `jv` on `PATH`, and log in to your vault before loading the schema:
 
 ```sh
 jv login --url https://vault.example.com
@@ -13,7 +13,7 @@ Grant the machine's key the `inject` permission for the project and environment 
 
 ## Load the local plugin
 
-Run `bun run build:cli` in the vault repository to build the CLI and the single-file plugin. Use the built `apps/cli/dist/varlock-plugin.cjs` file under both Node and Bun, including in projects with their own Varlock installation.
+Building the CLI from the vault repository (`./scripts/install-jv.sh` or `bun run build:cli`) also builds the single-file plugin at `apps/cli/dist/varlock-plugin.cjs`. Each [GitHub release](https://github.com/joshuaManlunas/jomans-vault/releases) also ships it as `varlock-plugin.cjs`. Use the file under both Node and Bun, including in projects with their own Varlock installation.
 
 Point `@plugin()` at `apps/cli/dist/varlock-plugin.cjs` in your checkout of this repository. The path is **relative to the schema file**: adjust the example to match where your checkout lives. No npm plugin package is required. The single file runs under Node and Bun.
 

@@ -15,6 +15,10 @@ This project was created with [Better-T-Stack](https://github.com/AmanVarshney01
 - **Oxlint** - Oxlint + Oxfmt (linting & formatting)
 - **Turborepo** - Optimized monorepo build system
 
+## Install the jv CLI
+
+With Git and [Bun](https://bun.sh) installed, clone this repository and run `./scripts/install-jv.sh` from the checkout. See [CLI installation](apps/fumadocs/content/docs/cli.mdx#install) for install locations and updates.
+
 ## Getting Started
 
 First, install the dependencies:
