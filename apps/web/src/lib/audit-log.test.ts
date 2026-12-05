@@ -20,6 +20,7 @@ const keys = [
 ];
 const names = keyNames(keys);
 const event: AuditEventFields = {
+  action: "secret.write",
   actorType: "user",
   actorId: "me",
   projectId: null,
@@ -64,10 +65,19 @@ test("targets distinguish absent, deleted and live secrets and keys", () => {
     { fields: {}, expected: "None" },
     { fields: { secretId: "secret" }, expected: "Deleted secret" },
     { fields: { secretId: "secret", secretKey: "TOKEN" }, expected: "TOKEN" },
-    { fields: { apiKeyId: "active" }, expected: "Agent" },
-    { fields: { apiKeyId: "unnamed" }, expected: "Unnamed key" },
-    { fields: { apiKeyId: "revoked" }, expected: "Old agent" },
-    { fields: { apiKeyId: "missing" }, expected: "Deleted key (missing)" },
+    {
+      fields: { action: "secret.export", apiKeyId: "active" },
+      expected: "None",
+    },
+    ...["apikey.create", "apikey.revoke"].flatMap((action) => [
+      { fields: { action, apiKeyId: "active" }, expected: "Agent" },
+      { fields: { action, apiKeyId: "unnamed" }, expected: "Unnamed key" },
+      { fields: { action, apiKeyId: "revoked" }, expected: "Old agent" },
+      {
+        fields: { action, apiKeyId: "missing" },
+        expected: "Deleted key (missing)",
+      },
+    ]),
     {
       fields: { secretId: "secret", secretKey: "TOKEN", apiKeyId: "active" },
       expected: "TOKEN",

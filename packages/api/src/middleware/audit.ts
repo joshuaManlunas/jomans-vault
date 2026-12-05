@@ -34,6 +34,8 @@ export const recordAuditEvent = async (
 ): Promise<void> => {
   const actor = principalActor(context.principal);
   await db.insert(auditEvent).values({
+    apiKeyId:
+      context.principal.type === "apiKey" ? context.principal.keyId : null,
     ...target,
     action,
     actorType: actor.type,

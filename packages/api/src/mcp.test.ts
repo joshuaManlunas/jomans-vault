@@ -517,6 +517,7 @@ test("each set_secret call writes one value-free audit row with the request meta
       action: "secret.write",
       actorType: "apiKey",
       actorId: keys.write.id,
+      apiKeyId: keys.write.id,
       ip: "192.0.2.10",
       userAgent: metadata["User-Agent"],
       secretId: stored?.id,

@@ -53,7 +53,7 @@ Recorded actions are:
 - `secret.reveal`, `secret.export`
 - `apikey.create`, `apikey.revoke`
 
-Each event records the action, actor type (user or API key) and actor ID, the project, environment, secret or API key IDs it touched, the IP address, user agent and time. Target fields that do not apply are empty. Secret values are never recorded in audit events.
+Each event records the action, actor type (user or API key) and actor ID, the project, environment, secret or API key IDs it touched, the IP address, user agent and time. The API key ID is the key that performed the action, or for `apikey.create` and `apikey.revoke` the key acted on. Target fields that do not apply are empty. Secret values are never recorded in audit events.
 
 The action depends on its audit event being written. Data changes and their events are committed together; API key creation compensates by deleting the new key if its event cannot be recorded. List requests, version-history requests and denied requests (`401`, `403`, `404`) are not recorded.
 
