@@ -1,5 +1,5 @@
 import { apiKey } from "@better-auth/api-key";
-import { isValidIP } from "@better-auth/core/utils/ip";
+import { isValidIP, normalizeIP } from "@better-auth/core/utils/ip";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter/relations-v2";
 import type { Database } from "@jomans-vault/db";
 import * as schema from "@jomans-vault/db/schema/auth";
@@ -29,7 +29,7 @@ export const resolveTrustedClientIp = (
   for (const header of trustedHeaders) {
     const value = headers.get(header)?.trim();
     if (value && !value.includes(",") && isValidIP(value)) {
-      return value;
+      return normalizeIP(value, { ipv6Subnet: 128 });
     }
   }
   return null;

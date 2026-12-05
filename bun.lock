@@ -121,6 +121,7 @@
     "packages/api": {
       "name": "@jomans-vault/api",
       "dependencies": {
+        "@better-auth/core": "1.7.12",
         "@jomans-vault/auth": "workspace:*",
         "@jomans-vault/crypto": "workspace:*",
         "@jomans-vault/db": "workspace:*",

@@ -295,6 +295,16 @@ test.each([
     ip: "203.0.113.7",
   },
   {
+    name: "IPv6 is canonical without losing host bits",
+    headers: new Headers({ "CF-Connecting-IP": "2001:DB8::aBcD" }),
+    ip: "2001:0db8:0000:0000:0000:0000:0000:abcd",
+  },
+  {
+    name: "mapped IPv4 uses the IPv4 audit address",
+    headers: new Headers({ "CF-Connecting-IP": "::ffff:203.0.113.7" }),
+    ip: "203.0.113.7",
+  },
+  {
     name: "unlisted forwarding header is ignored",
     headers: new Headers({ "X-Forwarded-For": "198.51.100.9" }),
     ip: null,
