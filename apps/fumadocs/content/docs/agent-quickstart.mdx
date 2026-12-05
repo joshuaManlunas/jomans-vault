@@ -59,3 +59,13 @@ jv run -- bun run dev
 Here `bun run dev` is the command in your linked application; substitute the trusted command your task needs. Do not call `reveal` (`jv get` or `GET /api/v1/projects/my-app/envs/development/secrets/GREETING`) or call the `export` route to put secret values into your context. Keep command output free of values too.
 
 `inject` is plaintext access. Internally, `jv run` calls the environment's export route, receives plaintext and passes it to the child process without writing it to disk. `jv run` is not a security boundary: the command and anything it starts receive the values and can print, log or send them. Only trusted commands should run under it. See the [security model](/docs/security-model) before asking for more permissions.
+
+## Install the jv agent skill
+
+The repository ships an agent skill, `skills/jv/SKILL.md`, that teaches coding agents to inject secrets with `jv run`, store values through stdin and hand login and permission problems to you. Install it into a project with the [skills CLI](https://github.com/vercel-labs/skills):
+
+```sh
+npx skills add joshuaManlunas/jomans-vault --skill jv
+```
+
+Pass `-a claude-code` (or another agent) to skip the agent prompt, and `-g` to install it for every project.
