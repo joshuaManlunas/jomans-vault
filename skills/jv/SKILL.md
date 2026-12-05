@@ -33,6 +33,7 @@ Done when the vault URL, project, environment, operations and transport are know
   trap 'rmdir "$probe_dir"' EXIT
   cd "$probe_dir" || exit
   env -i PATH="$PATH" HOME="$HOME" XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-}" \
+    DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-}" XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" \
     "$jv_bin" run --url "$vault" --project "$project" --env "$environment" -- /bin/sh -c '
       failed=0
       for key do
