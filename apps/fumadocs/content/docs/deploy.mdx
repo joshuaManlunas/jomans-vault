@@ -270,7 +270,15 @@ Caddy automatically provisions and renews Let's Encrypt TLS certificates for bot
 
 On developer machines, CI runners, or agent hosts:
 
-### Build and install `jv`
+### Install `jv`
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/joshuaManlunas/jomans-vault/main/install.sh | sh
+```
+
+See [CLI installation](/docs/cli#install) for supported platforms, `JV_VERSION` and `JV_INSTALL_DIR`.
+
+Build from source when working from a checkout:
 
 ```sh
 bun install --frozen-lockfile
@@ -293,6 +301,23 @@ This opens `https://vault.example.com/cli/authorize?request=...` in your browser
 Configure remote MCP clients with `https://vault.example.com/api/mcp` and a scoped API key (`Authorization: Bearer <key>` or `x-api-key: <key>`). See the [MCP guide](/docs/mcp) for client config examples.
 
 Run the [post-deploy MCP check](#13-post-deploy-mcp-check) to verify the connection through your proxy.
+
+### Run `jv mcp` locally
+
+After installing and logging in, configure an MCP client to start the stdio server:
+
+```json
+{
+  "mcpServers": {
+    "jv": {
+      "command": "jv",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+See [Local stdio server](/docs/mcp#local-stdio-server) for project and environment selection.
 
 ## 9. Postgres is not on the host
 

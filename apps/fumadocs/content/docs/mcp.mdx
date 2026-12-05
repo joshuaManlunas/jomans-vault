@@ -60,6 +60,17 @@ The per-IP limit uses the same client address as audit events, which comes from 
 
 ## Local stdio server
 
+### Install jv
+
+Install the latest release, then log in to your vault:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/joshuaManlunas/jomans-vault/main/install.sh | sh
+jv login --url https://vault.example.com
+```
+
+See [CLI installation](/docs/cli#install) for supported platforms, `JV_VERSION`, `JV_INSTALL_DIR` and building from source.
+
 Start `jv mcp` from an MCP client using a configuration such as:
 
 ```json

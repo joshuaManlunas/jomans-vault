@@ -46,6 +46,8 @@ jobs:
           bash -n factory/checks.sh
           bash -n factory/preflight.sh
           python3 -m unittest discover -s factory/tests -v
+      - name: Check installer shell script
+        run: shellcheck install.sh
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Lint and format check

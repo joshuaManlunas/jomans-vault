@@ -132,6 +132,7 @@ jomans-vault/
 
 - `bun run dev`: Start all applications in development mode
 - `bun run build`: Build all applications
+- `bun run build:release`: Build the four platform binaries, Varlock plugin and checksums for a release
 - `bun run build:cli`: Build `apps/cli/dist/jv`
 - `bun run dev:web`: Start only the web application
 - `bun run check-types`: Check TypeScript types across all apps

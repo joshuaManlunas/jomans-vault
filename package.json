@@ -47,7 +47,8 @@
     "auth:generate": "cd apps/web && bun run auth:generate",
     "check": "ultracite check",
     "fix": "ultracite fix",
-    "build:cli": "turbo run build -F @jomans-vault/cli"
+    "build:cli": "turbo run build -F @jomans-vault/cli",
+    "build:release": "bun run --cwd apps/cli build:release"
   },
   "dependencies": {
     "zod": "catalog:"
