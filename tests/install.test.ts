@@ -193,6 +193,26 @@ test("install pins both downloads to JV_VERSION", () => {
   ]);
 });
 
+test("install refuses a directory at the jv destination", () => {
+  const context = fixture();
+  const destination = path.join(context.install, "jv");
+  mkdirSync(destination, { recursive: true });
+  writeFileSync(path.join(destination, "keep"), "existing");
+
+  const result = context.run();
+  expect(result.code).toBe(1);
+  expect(result.stderr).toBe(
+    `jv install: ${destination} is a directory; remove it or choose another JV_INSTALL_DIR\n`
+  );
+  expect(result.stdout).toBe("");
+  expect(readdirSync(context.install)).toEqual(["jv"]);
+  expect(readdirSync(destination)).toEqual(["keep"]);
+  expect(readFileSync(path.join(destination, "keep"), "utf-8")).toBe(
+    "existing"
+  );
+  expect(readdirSync(context.temp)).toEqual([]);
+});
+
 test.each(["../x", "v", "1.2.3", "v1/other", "v1;exit 0", "v1\nother"])(
   "install refuses invalid JV_VERSION %j before downloading",
   (version) => {

@@ -83,6 +83,7 @@ case "$install_dir" in
     *) target_dir=./$install_dir ;;
 esac
 mkdir -p "$target_dir" 2>/dev/null || fail "failed to create install directory $install_dir"
+[ ! -d "$target_dir/jv" ] || fail "$install_dir/jv is a directory; remove it or choose another JV_INSTALL_DIR"
 install_temp=$(mktemp "$target_dir/.jv.XXXXXX" 2>/dev/null) || fail "failed to create install file in $install_dir"
 cp "$temp_dir/$asset" "$install_temp" 2>/dev/null || fail "failed to copy $asset"
 chmod 0755 "$install_temp" 2>/dev/null || fail "failed to make jv executable"
