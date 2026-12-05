@@ -24,10 +24,11 @@ isolatedUrl.pathname = `/${databaseName}`;
 const admin = new Pool({ connectionString: databaseUrl });
 const db = createDb({ DATABASE_URL: isolatedUrl.toString() });
 const baseURL = "http://localhost:5160";
+const authSecret = crypto.randomUUID() + crypto.randomUUID();
 const auth = createAuth(
   {
     BETTER_AUTH_URL: baseURL,
-    BETTER_AUTH_SECRET: crypto.randomUUID() + crypto.randomUUID(),
+    BETTER_AUTH_SECRET: authSecret,
   },
   db
 );
@@ -282,6 +283,53 @@ test("own events include user and key actors, key lifecycle targets and descendi
       })
     );
   }
+});
+
+test.each([
+  {
+    name: "trusted header wins over spoofed forwarding header",
+    headers: new Headers({
+      "CF-Connecting-IP": "203.0.113.7",
+      "X-Forwarded-For": "198.51.100.9",
+    }),
+    ip: "203.0.113.7",
+  },
+  {
+    name: "unlisted forwarding header is ignored",
+    headers: new Headers({ "X-Forwarded-For": "198.51.100.9" }),
+    ip: null,
+  },
+])("audit IP: $name", async ({ headers, ip }) => {
+  const trustedAuth = createAuth(
+    {
+      BETTER_AUTH_URL: baseURL,
+      BETTER_AUTH_SECRET: authSecret,
+      TRUSTED_IP_HEADERS: "cf-connecting-ip",
+    },
+    db
+  );
+  const trustedHandler = createVaultApiHandler({
+    db,
+    auth: trustedAuth,
+    masterKey: Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString(
+      "base64"
+    ),
+  });
+  const slug = `audit-ip-${crypto.randomUUID()}`;
+  headers.set("Content-Type", "application/json");
+  headers.set("cookie", owner.user.cookie);
+  const response = await trustedHandler(
+    new Request(`${baseURL}/api/v1/projects`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ slug, name: "Trusted IP audit" }),
+    })
+  );
+  expect(response.status).toBe(201);
+  const { events } = await list(`?project=${slug}`);
+  expect(events).toContainEqual(
+    expect.objectContaining({ action: "project.create", ip })
+  );
 });
 
 test("live names resolve and soft-deleted secret names remain", async () => {

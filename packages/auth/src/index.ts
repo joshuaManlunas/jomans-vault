@@ -1,4 +1,5 @@
 import { apiKey } from "@better-auth/api-key";
+import { isValidIP } from "@better-auth/core/utils/ip";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter/relations-v2";
 import type { Database } from "@jomans-vault/db";
 import * as schema from "@jomans-vault/db/schema/auth";
@@ -8,10 +9,38 @@ import { tanstackStartCookies } from "better-auth/tanstack-start";
 export interface AuthConfig {
   BETTER_AUTH_URL: string;
   BETTER_AUTH_SECRET: string;
+  TRUSTED_IP_HEADERS?: string | undefined;
 }
 
-export const createAuth = (env: AuthConfig, database: Database) =>
-  betterAuth({
+export const parseTrustedIpHeaders = (
+  value: string | undefined
+): string[] | null => {
+  const headers = value
+    ?.split(",")
+    .map((header) => header.trim().toLowerCase())
+    .filter(Boolean);
+  return headers?.length ? headers : null;
+};
+
+export const resolveTrustedClientIp = (
+  headers: Headers,
+  trustedHeaders: readonly string[]
+): string | null => {
+  for (const header of trustedHeaders) {
+    const value = headers.get(header)?.trim();
+    if (value && !value.includes(",") && isValidIP(value)) {
+      return value;
+    }
+  }
+  return null;
+};
+
+export const createAuth = (env: AuthConfig, database: Database) => {
+  const ipAddressHeaders = parseTrustedIpHeaders(env.TRUSTED_IP_HEADERS);
+  return betterAuth({
+    ...(ipAddressHeaders
+      ? { advanced: { ipAddress: { ipAddressHeaders } } }
+      : {}),
     database: drizzleAdapter(database, {
       provider: "pg",
       schema,
@@ -38,6 +67,7 @@ export const createAuth = (env: AuthConfig, database: Database) =>
       tanstackStartCookies(),
     ],
   });
+};
 
 export type Auth = ReturnType<typeof createAuth>;
 

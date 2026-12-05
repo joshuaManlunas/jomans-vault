@@ -1,4 +1,5 @@
 import type { Auth, Session } from "@jomans-vault/auth";
+import { resolveTrustedClientIp } from "@jomans-vault/auth";
 import type { Database } from "@jomans-vault/db";
 import * as z from "zod";
 
@@ -97,14 +98,16 @@ export const createContext = async ({
   masterKey: Uint8Array;
 }): Promise<Context> => {
   const principal = await authenticate(auth, headers);
+  const trustedHeaders = auth.options.advanced?.ipAddress?.ipAddressHeaders;
   return {
     auth,
     db,
     masterKey,
-    ip:
-      headers.get("X-Forwarded-For")?.split(",")[0]?.trim() ??
-      headers.get("X-Real-IP") ??
-      null,
+    ip: trustedHeaders
+      ? resolveTrustedClientIp(headers, trustedHeaders)
+      : (headers.get("X-Forwarded-For")?.split(",")[0]?.trim() ??
+        headers.get("X-Real-IP") ??
+        null),
     userAgent: headers.get("User-Agent"),
     principal,
   };
