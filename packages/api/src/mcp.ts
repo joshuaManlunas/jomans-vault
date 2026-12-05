@@ -16,9 +16,21 @@ import * as z from "zod";
 import { createContext } from "./context";
 import type { Context } from "./context";
 import type { VaultApiHandler, VaultApiHandlerOptions } from "./handler";
+import { createRateLimiter } from "./rate-limit";
 import { isReservedEnvName, reservedEnvNameMessage } from "./reserved-env";
 import { secretsRouter } from "./routers/secrets";
 import { secretKey, slug } from "./routers/validation";
+
+export const MCP_MAX_BODY_BYTES = 131_072;
+export const MCP_RATE_WINDOW_MS = 60_000;
+export const MCP_KEY_RATE_LIMIT = 120;
+export const MCP_IP_RATE_LIMIT = 30;
+export const MCP_MAX_RATE_BUCKETS = 10_000;
+
+export interface VaultMcpHandlerOptions extends VaultApiHandlerOptions {
+  /** Test hook: clock for the rate limiter. Defaults to Date.now. */
+  now?: () => number;
+}
 
 const toolError = (error: unknown): CallToolResult => {
   let text = "Internal error";
@@ -130,6 +142,44 @@ const httpError = (status: number, code: number, message: string): Response =>
     { status }
   );
 
+const limitBody = async (request: Request): Promise<Request | Response> => {
+  if (!request.body) {
+    return request;
+  }
+  if (Number(request.headers.get("Content-Length")) > MCP_MAX_BODY_BYTES) {
+    return httpError(413, -32_600, "Request body too large");
+  }
+  const reader = request.body.getReader();
+  const buffer = new Uint8Array(MCP_MAX_BODY_BYTES);
+  let size = 0;
+  try {
+    while (true) {
+      // oxlint-disable-next-line no-await-in-loop -- Read one chunk at a time to enforce the byte ceiling.
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      if (size + value.byteLength > MCP_MAX_BODY_BYTES) {
+        // oxlint-disable-next-line no-await-in-loop -- Stop the stream immediately when it exceeds the ceiling.
+        await reader.cancel();
+        return httpError(413, -32_600, "Request body too large");
+      }
+      buffer.set(value, size);
+      size += value.byteLength;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const headers = new Headers(request.headers);
+  headers.set("Content-Length", String(size));
+  return new Request(request.url, {
+    method: request.method,
+    headers,
+    body: buffer.subarray(0, size),
+    signal: request.signal,
+  });
+};
+
 const serveMcp = async (
   request: Request,
   factory: McpServerFactory,
@@ -160,8 +210,22 @@ export const createVaultMcpHandler = ({
   db,
   auth,
   masterKey,
-}: VaultApiHandlerOptions): VaultApiHandler => {
+  now = Date.now,
+}: VaultMcpHandlerOptions): VaultApiHandler => {
   const parsedMasterKey = parseMasterKey(masterKey);
+  const limiterOptions = {
+    windowMs: MCP_RATE_WINDOW_MS,
+    maxBuckets: MCP_MAX_RATE_BUCKETS,
+    now,
+  };
+  const keyLimiter = createRateLimiter({
+    ...limiterOptions,
+    limit: MCP_KEY_RATE_LIMIT,
+  });
+  const ipLimiter = createRateLimiter({
+    ...limiterOptions,
+    limit: MCP_IP_RATE_LIMIT,
+  });
   const contexts = new WeakMap<Request, Context>();
   const factory: McpServerFactory = ({ requestInfo }) => {
     const context = requestInfo && contexts.get(requestInfo);
@@ -187,12 +251,24 @@ export const createVaultMcpHandler = ({
         headers: request.headers,
         masterKey: parsedMasterKey,
       });
-      if (context.principal?.type === "apiKey") {
-        contexts.set(request, context);
-        try {
-          response = await serveMcp(request, factory, modern);
-        } finally {
-          contexts.delete(request);
+      const rate =
+        context.principal?.type === "apiKey"
+          ? keyLimiter.take(context.principal.keyId)
+          : ipLimiter.take(context.ip?.slice(0, 64) ?? null);
+      if (!rate.allowed) {
+        response = httpError(429, -32_000, "Too many requests");
+        response.headers.set("Retry-After", String(rate.retryAfterSeconds));
+      } else if (context.principal?.type === "apiKey") {
+        const limited = await limitBody(request);
+        if (limited instanceof Response) {
+          response = limited;
+        } else {
+          contexts.set(limited, context);
+          try {
+            response = await serveMcp(limited, factory, modern);
+          } finally {
+            contexts.delete(limited);
+          }
         }
       } else {
         response = httpError(401, -32_001, "Unauthorized");

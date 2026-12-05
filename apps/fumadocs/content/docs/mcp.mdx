@@ -52,6 +52,12 @@ Clients that connect only through OAuth, such as ChatGPT, are not supported yet 
 
 Use a key with only the `read` and/or `write` permissions and environments the agent needs. A key with additional permissions still sees only these two tools. Responses use JSON with no persistent MCP session or SSE stream, including for 2025-era clients.
 
+### Limits
+
+Request bodies are limited to 128 KiB (131,072 bytes); larger bodies receive `413`. Each API key allows 120 requests per minute. Requests that fail authentication allow 30 requests per minute per client IP. A limited caller receives `429` with a `Retry-After` header giving the seconds to wait. Counters are per server process and reset on restart.
+
+The per-IP limit uses the same client address as audit events, which comes from client-supplied forwarding headers unless a trusted proxy sets them; see the [Security model](/docs/security-model).
+
 ## Local stdio server
 
 Start `jv mcp` from an MCP client using a configuration such as:

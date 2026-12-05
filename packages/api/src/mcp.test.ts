@@ -25,7 +25,13 @@ import { Pool } from "pg";
 import * as z from "zod";
 
 import { createVaultApiHandler } from "./handler";
-import { createVaultMcpHandler } from "./mcp";
+import {
+  MCP_IP_RATE_LIMIT,
+  MCP_KEY_RATE_LIMIT,
+  MCP_MAX_BODY_BYTES,
+  MCP_RATE_WINDOW_MS,
+  createVaultMcpHandler,
+} from "./mcp";
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -997,4 +1003,298 @@ test("set_secret refuses reserved names with the policy message and no writes", 
     });
   });
   expect(await snapshot()).toEqual(before);
+});
+
+const limitHeaders = () => ({
+  Authorization: `Bearer ${keys.all.key}`,
+  Accept: "application/json, text/event-stream",
+  "MCP-Protocol-Version": "2025-11-25",
+});
+const listBody = JSON.stringify({
+  jsonrpc: "2.0",
+  id: 1,
+  method: "tools/list",
+});
+const tooLargeBody =
+  '{"jsonrpc":"2.0","error":{"code":-32600,"message":"Request body too large"},"id":null}';
+const tooManyBody =
+  '{"jsonrpc":"2.0","error":{"code":-32000,"message":"Too many requests"},"id":null}';
+
+const streamedRequest = (headers: Record<string, string>) => {
+  const chunkSize = 4096;
+  let pulledBytes = 0;
+  let cancelled = false;
+  const body = new ReadableStream<Uint8Array>(
+    {
+      pull(controller) {
+        pulledBytes += chunkSize;
+        controller.enqueue(new Uint8Array(chunkSize));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    },
+    { highWaterMark: 0 }
+  );
+  return {
+    request: new Request(`${baseURL}/api/mcp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...headers },
+      body,
+    }),
+    chunkSize,
+    pulledBytes: () => pulledBytes,
+    cancelled: () => cancelled,
+  };
+};
+
+test("oversized MCP bodies are refused before any tool or audit write", async () => {
+  const setBody = JSON.stringify({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "tools/call",
+    params: {
+      name: "set_secret",
+      arguments: { ...target, key: "OVERSIZED", value: "never stored" },
+    },
+  }).padEnd(MCP_MAX_BODY_BYTES + 1, " ");
+  const streamed = [
+    streamedRequest(limitHeaders()),
+    streamedRequest({ ...limitHeaders(), "Content-Length": "5" }),
+    streamedRequest({
+      ...limitHeaders(),
+      "Content-Length": String(MCP_MAX_BODY_BYTES + 1),
+    }),
+  ];
+  const before = await snapshot();
+  const cases = [
+    { request: rawRequest(limitHeaders(), "POST", setBody) },
+    {
+      request: rawRequest(
+        { ...limitHeaders(), "Content-Length": String(MCP_MAX_BODY_BYTES + 1) },
+        "POST",
+        listBody
+      ),
+    },
+    ...streamed,
+  ];
+  await Promise.all(
+    cases.map(async (entry) => {
+      const limited = createVaultMcpHandler({ db, auth, masterKey });
+      const response = await limited(entry.request);
+      expect(response.status).toBe(413);
+      expect(await response.text()).toBe(tooLargeBody);
+      expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+      expect(response.headers.has("WWW-Authenticate")).toBe(false);
+    })
+  );
+  for (const [index, stream] of streamed.entries()) {
+    if (index === 2) {
+      expect(stream.pulledBytes()).toBe(0);
+    } else {
+      expect(stream.pulledBytes()).toBeGreaterThan(MCP_MAX_BODY_BYTES);
+      expect(stream.pulledBytes()).toBeLessThanOrEqual(
+        MCP_MAX_BODY_BYTES + stream.chunkSize
+      );
+      expect(stream.cancelled()).toBe(true);
+    }
+  }
+  expect(await snapshot()).toEqual(before);
+});
+
+test("MCP accepts the body ceiling and 64 KiB values in both protocol eras", async () => {
+  const limited = createVaultMcpHandler({ db, auth, masterKey });
+  const edge = await limited(
+    rawRequest(limitHeaders(), "POST", listBody.padEnd(MCP_MAX_BODY_BYTES, " "))
+  );
+  expect(edge.status).toBe(200);
+  expect(await edge.json()).toMatchObject({
+    id: 1,
+    result: { tools: [{ name: "list_keys" }, { name: "set_secret" }] },
+  });
+  const value = "v".repeat(MCP_MAX_BODY_BYTES / 2);
+  const legacy = await limited(
+    rawRequest(
+      limitHeaders(),
+      "POST",
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: {
+          name: "set_secret",
+          arguments: { ...target, key: "EDGE_LEGACY", value },
+        },
+      })
+    )
+  );
+  expect(legacy.status).toBe(200);
+  expect(await legacy.json()).toMatchObject({
+    result: { structuredContent: { key: "EDGE_LEGACY", version: 1 } },
+  });
+  await withClient(keys.write.key, async (client) => {
+    const result = await client.callTool({
+      name: "set_secret",
+      arguments: { ...target, key: "EDGE_MODERN", value },
+    });
+    expect(result.structuredContent).toEqual({
+      key: "EDGE_MODERN",
+      version: 1,
+    });
+  });
+  await Promise.all(
+    ["EDGE_LEGACY", "EDGE_MODERN"].map(async (key) => {
+      const response = await restRequest("GET", `${envPath}/secrets/${key}`, {
+        Authorization: `Bearer ${keys.reveal.key}`,
+      });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ value });
+    })
+  );
+});
+
+test("unauthenticated and Origin-rejected MCP requests never read the body", async () => {
+  const limited = createVaultMcpHandler({ db, auth, masterKey });
+  await Promise.all(
+    [false, true].map(async (origin) => {
+      const stream = streamedRequest(origin ? { Origin: baseURL } : {});
+      const response = await limited(stream.request);
+      expect(response.status).toBe(origin ? 403 : 401);
+      expect(stream.pulledBytes()).toBe(0);
+    })
+  );
+});
+
+test("MCP key windows count served and oversized requests independently of IP", async () => {
+  let now = 0;
+  const limited = createVaultMcpHandler({
+    db,
+    auth,
+    masterKey,
+    now: () => now,
+  });
+  const headers = { ...limitHeaders(), "X-Forwarded-For": "192.0.2.40" };
+  /* oxlint-disable no-await-in-loop -- Verify each counted request before the next request reaches the limit. */
+  for (let count = 0; count < MCP_KEY_RATE_LIMIT; count += 1) {
+    const oversized = count === 0;
+    const response = await limited(
+      rawRequest(
+        {
+          ...headers,
+          ...(oversized
+            ? { "Content-Length": String(MCP_MAX_BODY_BYTES + 1) }
+            : {}),
+        },
+        "POST",
+        listBody
+      )
+    );
+    expect(response.status).toBe(oversized ? 413 : 200);
+    await response.text();
+  }
+  /* oxlint-enable no-await-in-loop */
+  const stream = streamedRequest(headers);
+  const refused = await limited(stream.request);
+  expect(refused.status).toBe(429);
+  expect(await refused.text()).toBe(tooManyBody);
+  expect(refused.headers.get("Cache-Control")).toBe("private, no-store");
+  expect(refused.headers.get("Retry-After")).toBe("60");
+  expect(refused.headers.has("WWW-Authenticate")).toBe(false);
+  expect(stream.pulledBytes()).toBe(0);
+  const other = await limited(
+    rawRequest(
+      { ...headers, Authorization: `Bearer ${keys.read.key}` },
+      "POST",
+      listBody
+    )
+  );
+  expect(other.status).toBe(200);
+  now += MCP_RATE_WINDOW_MS;
+  const reset = await limited(rawRequest(headers, "POST", listBody));
+  expect(reset.status).toBe(200);
+  const fresh = createVaultMcpHandler({ db, auth, masterKey, now: () => 0 });
+  const freshResponse = await fresh(rawRequest(headers, "POST", listBody));
+  expect(freshResponse.status).toBe(200);
+});
+
+test("MCP failed authentication shares an IP window across invalid credentials", async () => {
+  const limited = createVaultMcpHandler({ db, auth, masterKey, now: () => 0 });
+  const headers = { "X-Forwarded-For": "192.0.2.50" };
+  const credentials: Record<string, string>[] = [
+    {},
+    { Authorization: "Bearer malformed" },
+    { Authorization: `Bearer ${keys.revoked.key}` },
+    { cookie: owner.cookie },
+    { Authorization: `Bearer ${keys.read.key}`, "x-api-key": keys.write.key },
+  ];
+  /* oxlint-disable no-await-in-loop -- Verify successive failed authentications and Origin rejections before testing the exhausted bucket. */
+  for (let count = 0; count < MCP_IP_RATE_LIMIT; count += 1) {
+    const origin = await limited(rawRequest({ ...headers, Origin: baseURL }));
+    expect(origin.status).toBe(403);
+    const response = await limited(
+      rawRequest({ ...headers, ...credentials[count % credentials.length] })
+    );
+    expect(response.status).toBe(401);
+    expect(await response.text()).toBe(
+      '{"jsonrpc":"2.0","error":{"code":-32001,"message":"Unauthorized"},"id":null}'
+    );
+  }
+  /* oxlint-enable no-await-in-loop */
+  const refused = await limited(
+    rawRequest({ ...headers, Authorization: "Bearer invalid" })
+  );
+  expect(refused.status).toBe(429);
+  expect(await refused.text()).toBe(tooManyBody);
+  expect(refused.headers.get("Retry-After")).toBe("60");
+  expect(refused.headers.get("Cache-Control")).toBe("private, no-store");
+  expect(refused.headers.has("WWW-Authenticate")).toBe(false);
+  const valid = await limited(
+    rawRequest({ ...headers, ...limitHeaders() }, "POST", listBody)
+  );
+  expect(valid.status).toBe(200);
+  const other = await limited(rawRequest({ "X-Forwarded-For": "192.0.2.51" }));
+  expect(other.status).toBe(401);
+});
+
+test("MCP failed authentication truncates IPs and shares missing addresses", async () => {
+  const limited = createVaultMcpHandler({ db, auth, masterKey, now: () => 0 });
+  const prefix = "a".repeat(64);
+  const addresses: Record<string, string>[] = [
+    {},
+    { "X-Forwarded-For": `${prefix}first` },
+  ];
+  /* oxlint-disable no-await-in-loop -- Fill and verify each address bucket before probing the same identity again. */
+  for (const headers of addresses) {
+    for (let count = 0; count < MCP_IP_RATE_LIMIT; count += 1) {
+      const response = await limited(rawRequest(headers));
+      expect(response.status).toBe(401);
+    }
+  }
+  /* oxlint-enable no-await-in-loop */
+  const missing = await limited(rawRequest({}));
+  expect(missing.status).toBe(429);
+  const samePrefix = await limited(
+    rawRequest({ "X-Forwarded-For": `${prefix}second` })
+  );
+  expect(samePrefix.status).toBe(429);
+});
+
+test("MCP docs state the HTTP body and rate limits", async () => {
+  const docs = await Bun.file(
+    new URL("../../../apps/fumadocs/content/docs/mcp.mdx", import.meta.url)
+  ).text();
+  for (const text of [
+    "### Limits",
+    "131,072",
+    "120",
+    "30",
+    "429",
+    "413",
+    "Retry-After",
+    "per server process",
+    "reset on restart",
+    "/docs/security-model",
+  ]) {
+    expect(docs).toContain(text);
+  }
 });
