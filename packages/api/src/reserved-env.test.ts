@@ -16,9 +16,27 @@ test.each([...RESERVED_ENV_NAMES, "DYLD_INSERT_LIBRARIES"])(
   }
 );
 
-test.each(["DYLD", "MY_PATH", "PATH_PREFIX", "NODE_ENV", "path"])(
-  "%s is ordinary",
-  (name) => {
-    expect(isReservedEnvName(name)).toBe(false);
-  }
-);
+test.each([
+  "GIT_SSH_COMMAND",
+  "GIT_CONFIG_KEY_0",
+  "GIT_CONFIG_VALUE_12",
+  "EDITOR",
+  "PROMPT_COMMAND",
+  "RUSTC_WRAPPER",
+])("%s is reserved for program control", (name) => {
+  expect(isReservedEnvName(name)).toBe(true);
+});
+
+test.each([
+  "DYLD",
+  "GIT_CONFIG_KEY",
+  "GIT_CONFIG_VALUE",
+  "MY_GIT_SSH_COMMAND",
+  "MY_PATH",
+  "PATH_PREFIX",
+  "NODE_ENV",
+  "NODE_EXTRA_CA_CERTS",
+  "path",
+])("%s is ordinary", (name) => {
+  expect(isReservedEnvName(name)).toBe(false);
+});

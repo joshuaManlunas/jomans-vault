@@ -1076,16 +1076,18 @@ test("write-only rollback restores a key-deleted secret by copying ciphertext wi
 });
 
 test.each(
-  ["NODE_OPTIONS", "DYLD_INSERT_LIBRARIES"].flatMap((name) => [
-    { name, method: "PUT", suffix: "", body: { value: "refused" } },
-    {
-      name,
-      method: "PATCH",
-      suffix: "",
-      body: { value: "refused", expectedVersion: 1 },
-    },
-    { name, method: "POST", suffix: "/rollback", body: { version: 1 } },
-  ])
+  ["NODE_OPTIONS", "DYLD_INSERT_LIBRARIES", "GIT_SSH_COMMAND"].flatMap(
+    (name) => [
+      { name, method: "PUT", suffix: "", body: { value: "refused" } },
+      {
+        name,
+        method: "PATCH",
+        suffix: "",
+        body: { value: "refused", expectedVersion: 1 },
+      },
+      { name, method: "POST", suffix: "/rollback", body: { version: 1 } },
+    ]
+  )
 )(
   "$method refuses reserved $name without writes or audit",
   async ({ name, method, suffix, body }) => {

@@ -39,7 +39,7 @@ A new API key defaults to `read` only. A `jv login` approval starts with `read` 
 
 ## Reserved environment names
 
-Names that control interpreter startup, module loading, dynamic loaders or shell startup are reserved, including command search paths. The exact names and the `DYLD_` prefix are defined in `packages/api/src/reserved-env.ts`. Creating, replacing and rolling back these keys is refused for both API keys and signed-in users.
+Reserved names include command search paths, controls for interpreter or shell startup, module and library loading, and settings that let tools choose commands or load configuration. Examples include `GIT_SSH_COMMAND`, `GIT_CONFIG_GLOBAL`, `EDITOR`, `PAGER` and `RUSTC_WRAPPER`. The full policy in `packages/api/src/reserved-env.ts` includes the `DYLD_`, `GIT_CONFIG_KEY_` and `GIT_CONFIG_VALUE_` prefixes. The vault rejects creating, replacing and rolling back these keys for both API keys and signed-in users.
 
 `jv run` and CLI MCP `run` skip stored reserved names, including values from older servers. `jv run` warns on stderr with the skipped names; MCP `run` reports the warning through `skippedKeys`. The caller's own environment values remain available. `jv export`, the export API and the Varlock plugin still return stored reserved names. Owners can still list, reveal, inspect history and delete them.
 
