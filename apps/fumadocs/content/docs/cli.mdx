@@ -30,7 +30,7 @@ The script verifies SHA-256 against the release's `SHA256SUMS` and refuses to in
 `JV_VERSION` selects a release tag; unset or empty installs the latest release. `JV_INSTALL_DIR` selects the install directory; unset or empty uses `$HOME/.local/bin`. The script prints a PATH hint if needed. For a pinned version and a custom directory:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/joshuaManlunas/jomans-vault/main/install.sh | JV_VERSION=v0.1.0 sh
+curl -fsSL https://raw.githubusercontent.com/joshuaManlunas/jomans-vault/main/install.sh | JV_VERSION=v1.0.0 sh
 curl -fsSL https://raw.githubusercontent.com/joshuaManlunas/jomans-vault/main/install.sh | JV_INSTALL_DIR="$HOME/bin" sh
 ```
 

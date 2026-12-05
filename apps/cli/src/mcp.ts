@@ -167,7 +167,7 @@ export const mcp = async ({
   };
   const handle = serveStdio(() => {
     const server = new McpServer(
-      { name: "jv", version: "0.1.0" },
+      { name: "jv", version: "1.0.0" },
       { capabilities: { tools: {} } }
     );
     server.registerTool(
