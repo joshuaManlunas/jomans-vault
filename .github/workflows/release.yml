@@ -1,0 +1,66 @@
+name: Release jv
+
+"on":
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Build release assets
+        run: bun run build:release
+      - name: Verify checksums
+        working-directory: apps/cli/release
+        run: sha256sum -c SHA256SUMS
+      - name: Smoke test Linux binary
+        run: apps/cli/release/jv-linux-x64 help
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: jv-release
+          path: apps/cli/release/
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: jv-release
+          path: release
+      - name: Verify checksums
+        working-directory: release
+        run: sha256sum -c SHA256SUMS
+      - name: Refuse an existing release, including drafts
+        run: |
+          if ! gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name' > existing-tags; then
+            echo "Failed to check existing releases" >&2
+            exit 1
+          fi
+          if grep -Fxq -- "$TAG" existing-tags; then
+            echo "A release already exists for $TAG (draft or published); refusing to overwrite it" >&2
+            exit 1
+          fi
+      - name: Create draft with all assets, then publish
+        working-directory: release
+        run: |
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --generate-notes --draft \
+            jv-darwin-arm64 jv-darwin-x64 jv-linux-x64 jv-linux-arm64 varlock-plugin.cjs SHA256SUMS
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
