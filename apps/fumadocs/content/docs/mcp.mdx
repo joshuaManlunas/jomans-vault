@@ -36,6 +36,20 @@ Or add it to Claude Code:
 claude mcp add --transport http jomans-vault https://vault.example.com/api/mcp --header "Authorization: Bearer <key>"
 ```
 
+### Clients
+
+Use `https://vault.example.com/api/mcp` as the remote URL. Status refers to connection and `list_keys` verification, not just configuration support.
+
+| Client | How it passes the key | Status |
+| --- | --- | --- |
+| [Claude Code](https://code.claude.com/docs/en/mcp) | `claude mcp add --transport http` with `--header "Authorization: Bearer $VAULT_KEY"`. Keep the default local scope (`~/.claude.json`); do not use `--scope project`. See the [post-deploy check](/docs/deploy#13-post-deploy-mcp-check). | Tested |
+| [Claude Desktop; claude.ai custom connectors](https://support.claude.com/en/articles/11176164-use-connectors-to-extend-claude-s-capabilities) | In the custom web connector's **Request headers**, set `Authorization` to `Bearer <key>` (or `x-api-key` to `<key>`). These connectors reach the vault from Anthropic's cloud, so it must be publicly reachable. | Untested |
+| [Cursor](https://cursor.com/docs/context/mcp) | In user-level `~/.cursor/mcp.json`, set the server's `headers.Authorization` to `Bearer ${env:VAULT_KEY}` and supply the environment variable to Cursor. | Untested |
+| [VS Code (GitHub Copilot)](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) | Use **Copilot Global** (personal `~/.copilot/mcp-config.json`, or the configured `COPILOT_HOME`), with `mcpServers` and `headers.Authorization` set to `Bearer ${VAULT_KEY}`. Supply the variable on the host running Copilot; VS Code `${input:...}` prompts are not supported by the Copilot harness. | Untested |
+| [Codex CLI](https://developers.openai.com/codex/mcp) | In user-level `~/.codex/config.toml`, set `url` and `bearer_token_env_var = "VAULT_KEY"` under `[mcp_servers.jomans-vault]`; export the variable to Codex rather than putting its value in the file. | Untested |
+
+Clients that connect only through OAuth, such as ChatGPT, are not supported yet because this endpoint accepts API keys only.
+
 Use a key with only the `read` and/or `write` permissions and environments the agent needs. A key with additional permissions still sees only these two tools. Responses use JSON with no persistent MCP session or SSE stream, including for 2025-era clients.
 
 ## Local stdio server
