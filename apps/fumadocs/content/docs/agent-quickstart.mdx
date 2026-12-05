@@ -7,21 +7,21 @@ Use an existing vault and ask its human owner for the project and environment sl
 
 ## Have a human create a scoped key
 
-The human opens `/settings/api-keys` in the web app and selects **New API key**. They name the key, pick only the project environments and permissions needed for the task, and select **Create API key**. The **Copy your new API key** dialog shows the key once; copy it then and provide it to the agent's runtime securely. Do not paste it into a prompt, source file or committed config.
+The human opens `/settings/api-keys` in the web app and selects **New API key**. They name the key, pick only the project environments and permissions needed for the task, and select **Create API key**. The **Copy your new API key** dialog shows the key once. Provide it securely as `JV_API_KEY` in the environment that launches the agent, in a mode-`0600` key file (`~/.config/jv/api-key`) for the skill's HTTP recipe, or through the agent's private secret prompt. Never paste it into chat, source files or committed config. (The `jv` CLI reads neither `JV_API_KEY` nor `~/.config/jv/api-key`; it uses `jv login`.)
 
 For the metadata request below, select only `my-app` / `development` and `read`. A new key defaults to `read`; it cannot reveal or inject values.
 
 ## List metadata with curl
 
-Have the runtime supply the key as `JV_API_KEY`. Set the vault URL, then run:
+Have the runtime supply the key as `JV_API_KEY`. Set the vault URL, then run the request in bash or zsh. Process substitution keeps the key out of curl's command-line arguments shown in process listings.
 
 ```sh
 export JV_URL=http://localhost:3001
 ```
 
-```sh
-curl --fail-with-body --silent --show-error \
-  --header "Authorization: Bearer $JV_API_KEY" \
+```bash
+curl --disable --fail-with-body --silent --show-error \
+  --config <(printf 'header = "Authorization: Bearer %s"\n' "$JV_API_KEY") \
   "$JV_URL/api/v1/projects/my-app/envs/development/secrets"
 ```
 
@@ -50,7 +50,7 @@ API keys cannot list projects or environments. Get those slugs from the human; d
 
 ## Run trusted commands without reading values
 
-Ask the human to authorize a machine with `jv login` and grant `inject` for the environment if the task needs to run a command with secrets. `jv login` suggests `read` and `inject`; the read-only metadata key above cannot run this step. After linking the working directory with `jv link my-app --env development`, prefix the trusted command with `jv run --`:
+Ask the human to authorize a machine with `jv login`. The browser approval form defaults to `read` only. When approving the login, tick `inject` for the environment to run commands with secrets, and `write` if the task also stores secrets. After linking the working directory with `jv link my-app --env development`, prefix the trusted command with `jv run --`:
 
 ```sh
 jv run -- bun run dev
@@ -62,7 +62,7 @@ Here `bun run dev` is the command in your linked application; substitute the tru
 
 ## Install the jv agent skill
 
-The repository ships an agent skill, `skills/jv/SKILL.md`, that teaches coding agents to inject secrets with `jv run`, store values through stdin and hand login and permission problems to you. Install it into a project with the [skills CLI](https://github.com/vercel-labs/skills):
+The repository ships an agent skill, `skills/jv/SKILL.md`, that uses `jv` when installed, connected MCP tools, or direct HTTP requests to `/api/mcp`. It guides project onboarding with `jv link`, `jv login` and seeding from `.env` files. It asks for API keys through secure channels and keeps them out of chat. Install it into a project with the [skills CLI](https://github.com/vercel-labs/skills):
 
 ```sh
 npx skills add joshuaManlunas/jomans-vault --skill jv
