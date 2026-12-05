@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 
+import { normalizeIP } from "@better-auth/core/utils/ip";
 import {
   decryptValue,
   encryptValue,
@@ -152,7 +153,11 @@ export const loginRequestsRouter = {
         normalizePairingCode(pairingCode)
       );
       const pollingSecretHash = await hashSecret(pollingSecret);
-      const clientIp = context.ip?.slice(0, 64) ?? null;
+      const ip =
+        context.ip && context.auth.options.advanced?.ipAddress?.ipAddressHeaders
+          ? normalizeIP(context.ip, { ipv6Subnet: 64 })
+          : context.ip;
+      const clientIp = ip?.slice(0, 64) ?? null;
       return await context.db.transaction(async (transaction) => {
         await transaction.execute(
           sql`SELECT pg_advisory_xact_lock(${loginRequestLock})`

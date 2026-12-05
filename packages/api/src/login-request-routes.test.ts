@@ -977,6 +977,83 @@ test.each([null, "192.0.2.90"])(
   }
 );
 
+test.each([
+  {
+    name: "addresses within an IPv6 /64",
+    first: "2001:DB8:1234:5678::1",
+    second: "2001:db8:1234:5678::abcd",
+    bucket: "2001:0db8:1234:5678:0000:0000:0000:0000",
+  },
+  {
+    name: "IPv4 and dotted mapped IPv6",
+    first: "203.0.113.7",
+    second: "::ffff:203.0.113.7",
+    bucket: "203.0.113.7",
+  },
+  {
+    name: "IPv4 and hex mapped IPv6",
+    first: "203.0.113.8",
+    second: "::ffff:cb00:7108",
+    bucket: "203.0.113.8",
+  },
+  { name: "missing trusted header", first: null, second: null, bucket: null },
+])(
+  "trusted login limit shares a bucket for $name",
+  async ({ first, second, bucket }) => {
+    const trustedHandler = createVaultApiHandler({
+      db,
+      auth: createAuth(
+        {
+          BETTER_AUTH_URL: baseURL,
+          BETTER_AUTH_SECRET: crypto.randomUUID() + crypto.randomUUID(),
+          TRUSTED_IP_HEADERS: "cf-connecting-ip",
+        },
+        db
+      ),
+      masterKey: Buffer.alloc(32, 1).toString("base64"),
+    });
+    const trustedOpen = (ip: string | null) => {
+      const headers = new Headers({
+        "Content-Type": "application/json",
+        "X-Forwarded-For": crypto.randomUUID(),
+        "X-Real-IP": crypto.randomUUID(),
+      });
+      if (ip !== null) {
+        headers.set("CF-Connecting-IP", ip);
+      }
+      return trustedHandler(
+        new Request(`${baseURL}/api/v1/login-requests`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ machineName: "trusted-limit-test" }),
+        })
+      );
+    };
+    await db
+      .update(loginRequest)
+      .set({ createdAt: new Date(Date.now() - loginRequestWindowMs - 1000) })
+      .where(sql`${loginRequest.clientIp} IS NOT DISTINCT FROM ${bucket}`);
+    for (const _ of Array.from({ length: perClientLoginRequestLimit })) {
+      // oxlint-disable-next-line no-await-in-loop -- Fill the trusted bucket while varying spoofed forwarding headers.
+      await expectStatus(trustedOpen(first), 201);
+    }
+    const before = await snapshot();
+    await expectLimited(trustedOpen(second));
+    expect(await snapshot()).toEqual(before);
+    await expectStatus(trustedOpen("2001:db8:ffff::1"), 201);
+  }
+);
+
+test("unset trusted headers preserve raw IPv6 and non-IP client keys", async () => {
+  for (const address of ["2001:DB8::ABCD", "Caller-Chosen-Key"]) {
+    // oxlint-disable-next-line no-await-in-loop -- Exercise each legacy client key through the API.
+    const opened = await open(undefined, { "X-Forwarded-For": address });
+    // oxlint-disable-next-line no-await-in-loop -- Verify no canonicalization occurs in the unset mode.
+    const row = await storedRequest(opened.id);
+    expect(row.clientIp).toBe(address);
+  }
+});
+
 test("global limit rejects forged new clients without writes", async () => {
   const rows = Array.from({ length: globalLoginRequestLimit }, () => ({
     id: crypto.randomUUID(),
