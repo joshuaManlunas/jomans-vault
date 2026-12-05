@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   realpathSync,
   rmSync,
   statSync,
@@ -84,9 +85,9 @@ esac
   return { home, install, log, repo, run };
 };
 
-test.each([false, true])(
-  "source install with default directory: %s",
-  (useDefault) => {
+test.each([{ useDefault: false }, { useDefault: true }])(
+  "source install with default directory: $useDefault",
+  ({ useDefault }) => {
     const context = fixture();
     const install = useDefault
       ? path.join(context.home, ".local/bin")
@@ -125,4 +126,17 @@ test("source install preserves an existing jv when the build fails", () => {
   expect(result.code).toBe(1);
   expect(result.stderr).toContain("failed to build jv");
   expect(readFileSync(installed, "utf-8")).toBe("existing jv");
+});
+
+test("source install refuses a directory at the jv destination", () => {
+  const context = fixture();
+  const destination = path.join(context.install, "jv");
+  mkdirSync(destination, { recursive: true });
+  const result = context.run();
+
+  expect(result.code).toBe(1);
+  expect(result.stderr).toContain(
+    "jv is a directory; remove it or choose another JV_INSTALL_DIR"
+  );
+  expect(readdirSync(destination)).toEqual([]);
 });
