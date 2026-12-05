@@ -1,6 +1,7 @@
 export const auditPageSize = 50;
 
 export interface AuditEventFields {
+  action: string;
   actorType: string;
   actorId: string;
   projectId: string | null;
@@ -62,7 +63,10 @@ export const targetLabel = (
   if (event.secretId !== null) {
     return event.secretKey ?? "Deleted secret";
   }
-  if (event.apiKeyId !== null) {
+  if (
+    (event.action === "apikey.create" || event.action === "apikey.revoke") &&
+    event.apiKeyId !== null
+  ) {
     return names.get(event.apiKeyId) ?? `Deleted key (${event.apiKeyId})`;
   }
   return "None";

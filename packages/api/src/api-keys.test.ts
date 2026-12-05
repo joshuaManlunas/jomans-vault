@@ -564,6 +564,7 @@ test("reveal and export audit the key id and request metadata, while list and hi
     expect(event).toMatchObject({
       actorType: "apiKey",
       actorId: key.id,
+      apiKeyId: key.id,
       ip: "192.0.2.10",
       userAgent: "Scoped key test",
     });
@@ -942,6 +943,7 @@ test("key mutations attribute every version and audit event without exposing val
       expect(event).toMatchObject({
         actorType: "apiKey",
         actorId: key.id,
+        apiKeyId: key.id,
         ip: "192.0.2.10",
         userAgent: "Scoped key test",
       });

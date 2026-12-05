@@ -2097,6 +2097,7 @@ test("secret write and reveal each record exactly one internal audit target", as
     .where(eq(auditEvent.secretId, row.id));
   expect(events).toHaveLength(1);
   expect(firstRow(events).action).toBe("secret.write");
+  expect(firstRow(events).apiKeyId).toBeNull();
   const response = await secretRequest("GET", "secret-audit", "dev", "AUDITED");
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({
