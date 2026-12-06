@@ -63,6 +63,8 @@ bun run build        # Build all apps and packages
 bun run test         # Test suites across packages
 ```
 
+If you change `install.sh` or `scripts/install-jv.sh`, also run `shellcheck install.sh scripts/install-jv.sh`; CI runs it in the same required `checks` job.
+
 - Crypto tests need no database. API and CLI tests require local Postgres (`bun run db:start`); CLI tests use `JV_TEST_KEYCHAIN` and never touch your real keychain.
 - Any change to `jv help` must also update [`apps/fumadocs/content/docs/cli.mdx`](apps/fumadocs/content/docs/cli.mdx), which the CLI help test enforces.
 
