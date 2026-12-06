@@ -60,12 +60,9 @@ const isLoopbackHost = (hostname: string): boolean => {
     return true;
   }
   const bare = lower.endsWith(".") ? lower.slice(0, -1) : lower;
-  return (
-    bare === "localhost" ||
-    (bare.endsWith(".localhost") &&
-      !bare.startsWith(".") &&
-      !bare.includes(".."))
-  );
+  // Only the exact name: *.localhost goes to the system resolver, which may
+  // not map it to loopback.
+  return bare === "localhost";
 };
 
 export const resolveVaultUrl = async ({

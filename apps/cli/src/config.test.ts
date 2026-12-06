@@ -33,14 +33,6 @@ test("resolveVaultUrl allows https and loopback http, and rejects non-loopback h
     { input: "http://localhost:3001", expected: "http://localhost:3001" },
     { input: "http://LOCALHOST:3001/", expected: "http://localhost:3001" },
     { input: "http://localhost.", expected: "http://localhost." },
-    {
-      input: "http://app.localhost:3001",
-      expected: "http://app.localhost:3001",
-    },
-    {
-      input: "http://a.b.localhost:8080",
-      expected: "http://a.b.localhost:8080",
-    },
     { input: "http://127.0.0.1:3001", expected: "http://127.0.0.1:3001" },
     { input: "http://127.0.1.1", expected: "http://127.0.1.1" },
     { input: "http://127.255.255.254", expected: "http://127.255.255.254" },
@@ -66,6 +58,9 @@ test("resolveVaultUrl allows https and loopback http, and rejects non-loopback h
     "http://notlocalhost",
     "http://127.0.0.1.example.com",
     "http://.localhost",
+    // Subdomains of localhost reach whatever the system resolver returns.
+    "http://app.localhost:3001",
+    "http://a.b.localhost:8080",
   ];
 
   await Promise.all(
