@@ -965,6 +965,7 @@ test.each([true, false])(
       FOO: "ordinary-vault-value",
       ...(reserved
         ? {
+            GIT_SSH_COMMAND: "vault-ssh-fixture",
             NODE_OPTIONS: "--require /tmp/reserved-evil.js",
             PATH: "/vault-path",
             DYLD_FALLBACK_LIBRARY_PATH: "/vault-dyld",
@@ -994,7 +995,7 @@ test.each([true, false])(
           "--",
           process.execPath,
           "-e",
-          "console.log(JSON.stringify([process.env.FOO, process.env.PATH, process.env.NODE_OPTIONS ?? null, process.env.DYLD_FALLBACK_LIBRARY_PATH ?? null])); process.exit(7)",
+          "console.log(JSON.stringify([process.env.FOO, process.env.PATH, process.env.NODE_OPTIONS ?? null, process.env.DYLD_FALLBACK_LIBRARY_PATH ?? null, process.env.GIT_SSH_COMMAND ?? null])); process.exit(7)",
         ],
         box
       );
@@ -1004,9 +1005,10 @@ test.each([true, false])(
         box.env.PATH,
         null,
         null,
+        null,
       ]);
       const skipLine =
-        "Skipped DYLD_FALLBACK_LIBRARY_PATH, NODE_OPTIONS, PATH: reserved names that control how programs start are never injected.";
+        "Skipped DYLD_FALLBACK_LIBRARY_PATH, GIT_SSH_COMMAND, NODE_OPTIONS, PATH: reserved names that control how programs start are never injected.";
       expect(
         output.stderr.split("\n").filter((line) => line.startsWith("Skipped"))
       ).toEqual(reserved ? [skipLine] : []);

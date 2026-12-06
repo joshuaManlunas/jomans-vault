@@ -66,7 +66,7 @@ Vault URL resolution uses the first available value in this order:
 3. The `url` in the nearest `jv.json`
 4. The last login URL, remembered in the config directory's `config.json`
 
-URLs must use HTTP or HTTPS; trailing slashes are stripped. The config directory is `$XDG_CONFIG_HOME/jv` when `XDG_CONFIG_HOME` is absolute, otherwise `~/.config/jv`.
+URLs must use `https://`, except loopback hosts (`localhost`, `127.0.0.0/8`, and `[::1]`), which also accept `http://`; trailing slashes are stripped. The config directory is `$XDG_CONFIG_HOME/jv` when `XDG_CONFIG_HOME` is absolute, otherwise `~/.config/jv`.
 
 Starting in the current directory, `jv` walks upward to find the nearest `jv.json`. `--project` and `--env` override its project and environment separately. Secret commands and `run` need both a project and an environment. Project and environment slugs contain 1 to 64 lowercase letters, digits or hyphens (`[a-z0-9-]`).
 
@@ -200,7 +200,7 @@ jv get DATABASE_URL --project my-app --env development
 jv set <KEY> [<value> | -] [--project <p>] [--env <e>] [--url <u>]
 ```
 
-Store a value, creating a new version. Values must be valid UTF-8 text and at most 64 KiB (65,536 bytes).
+Store a value, creating a new version. Values must be valid UTF-8 text and at most 64 KiB (65,536 bytes). Each secret keeps its newest 100 versions; older versions are deleted. Secret writes are limited to 300 per minute per user, across their session and API keys; see [write limits](/docs/security-model#secret-write-limits-and-version-retention).
 
 `jv set KEY -` reads stdin unchanged, including a trailing newline. Use `printf '%s'` to pipe a value without adding a newline:
 
@@ -236,7 +236,7 @@ jv rm OLD_TOKEN --project my-app --env development
 jv history <KEY> [--project <p>] [--env <e>] [--url <u>]
 ```
 
-List the secret's versions with creation times and actor types and IDs. No version values are printed.
+List the secret's retained versions (the newest 100) with creation times and actor types and IDs. No version values are printed.
 
 Flags: `--project`, `--env`, `--url`, `--help`. Required key permission: `read`, scoped to the project and environment.
 

@@ -1,3 +1,4 @@
+import { isValidIP, normalizeIP } from "@better-auth/core/utils/ip";
 import type { Auth, Session } from "@jomans-vault/auth";
 import { resolveTrustedClientIp } from "@jomans-vault/auth";
 import type { Database } from "@jomans-vault/db";
@@ -91,23 +92,28 @@ export const createContext = async ({
   auth,
   headers,
   masterKey,
+  clientAddress,
 }: {
   db: Database;
   auth: Auth;
   headers: Headers;
   masterKey: Uint8Array;
+  /** Socket peer reported by the server runtime, never read from a header. */
+  clientAddress?: string | undefined;
 }): Promise<Context> => {
   const principal = await authenticate(auth, headers);
   const trustedHeaders = auth.options.advanced?.ipAddress?.ipAddressHeaders;
+  const peerIp =
+    clientAddress && isValidIP(clientAddress)
+      ? normalizeIP(clientAddress, { ipv6Subnet: 128 })
+      : null;
   return {
     auth,
     db,
     masterKey,
     ip: trustedHeaders
       ? resolveTrustedClientIp(headers, trustedHeaders)
-      : (headers.get("X-Forwarded-For")?.split(",")[0]?.trim() ??
-        headers.get("X-Real-IP") ??
-        null),
+      : peerIp,
     userAgent: headers.get("User-Agent"),
     principal,
   };

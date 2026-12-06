@@ -10,18 +10,52 @@ import {
   secretVersion,
 } from "@jomans-vault/db/schema/vault";
 import { ORPCError } from "@orpc/server";
-import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, lte, sql } from "drizzle-orm";
 import * as z from "zod";
 
 import { mapWithConcurrency } from "../concurrency";
-import type { Context } from "../context";
+import type { Context, Principal } from "../context";
 import { principalActor } from "../context";
 import { DotenvValueError, formatDotenv } from "../dotenv";
-import { authedProcedure } from "../index";
+import { authedProcedure, o } from "../index";
 import { audit } from "../middleware/audit";
 import { requireScope } from "../middleware/require-scope";
+import { createRateLimiter } from "../rate-limit";
 import { isReservedEnvName, reservedEnvNameMessage } from "../reserved-env";
 import { isUniqueViolation, secretKey, slug } from "./validation";
+
+/** Versions kept per secret; older ones are pruned when a new one is added. */
+export const SECRET_VERSION_RETENTION = 100;
+/** Secret writes (set, patch, rollback, delete) allowed per user per window. */
+export const SECRET_WRITE_RATE_LIMIT = 300;
+export const SECRET_WRITE_RATE_WINDOW_MS = 60_000;
+const SECRET_WRITE_MAX_RATE_BUCKETS = 10_000;
+
+// One bucket per owning user, shared by their session and every API key, so
+// minting keys does not multiply the budget. Counters are per process.
+const secretWriteLimiter = createRateLimiter({
+  limit: SECRET_WRITE_RATE_LIMIT,
+  windowMs: SECRET_WRITE_RATE_WINDOW_MS,
+  maxBuckets: SECRET_WRITE_MAX_RATE_BUCKETS,
+  now: () => Date.now(),
+});
+
+// Runs after requireScope, so only principals allowed to write spend the
+// owner's budget, and before audit, so a refused write opens no transaction.
+const limitSecretWrites = o
+  .$context<Context & { principal: Principal }>()
+  .middleware(async ({ context, next }) => {
+    const { principal } = context;
+    const rate = secretWriteLimiter.take(
+      principal.type === "user" ? principal.user.id : principal.userId
+    );
+    if (!rate.allowed) {
+      throw new ORPCError("TOO_MANY_REQUESTS", {
+        message: `Too many secret writes. Try again in ${rate.retryAfterSeconds} seconds.`,
+      });
+    }
+    return await next();
+  });
 
 const EXPORT_MAX_SECRETS = 1000;
 const EXPORT_MAX_VALUE_BYTES = 4_194_304;
@@ -89,6 +123,23 @@ const projectDek = async (context: Context, projectId: string) => {
   }
 };
 
+// Drops versions older than the newest SECRET_VERSION_RETENTION. The caller
+// holds the secret row lock, so `newest` is the current version.
+const pruneVersions = async (
+  context: Context,
+  secretId: string,
+  newest: number
+) => {
+  await context.db
+    .delete(secretVersion)
+    .where(
+      and(
+        eq(secretVersion.secretId, secretId),
+        lte(secretVersion.version, newest - SECRET_VERSION_RETENTION)
+      )
+    );
+};
+
 // The caller holds the secret row lock until the audit transaction commits.
 const appendVersion = async (
   context: Context,
@@ -131,6 +182,7 @@ const appendVersion = async (
   if (!updated) {
     throw new ORPCError("INTERNAL_SERVER_ERROR");
   }
+  await pruneVersions(context, secretId, next.version);
   return { ...updated, secretId, version: next.version };
 };
 
@@ -307,6 +359,7 @@ export const secretsRouter = {
       env: input.env,
       permission: "delete" as const,
     }))
+    .use(limitSecretWrites)
     .use(audit("secret.delete", auditTarget))
     .handler(async ({ context, input }) => {
       if (!context.environment) {
@@ -335,6 +388,7 @@ export const secretsRouter = {
     .route({
       method: "GET",
       path: "/projects/{project}/envs/{env}/secrets/{key}/versions",
+      description: `Lists the secret's retained versions, oldest first. Each secret keeps its newest ${SECRET_VERSION_RETENTION} versions.`,
     })
     .input(pathInput)
     .output(
@@ -389,6 +443,7 @@ export const secretsRouter = {
     .route({
       method: "PUT",
       path: "/projects/{project}/envs/{env}/secrets/{key}",
+      description: `Stores a new version, keeping the newest ${SECRET_VERSION_RETENTION}. Secret writes (set, safe update, rollback, delete) are limited to ${SECRET_WRITE_RATE_LIMIT} per minute per user across their session and API keys; beyond that returns 429.`,
     })
     .input(
       pathInput.extend({
@@ -410,6 +465,7 @@ export const secretsRouter = {
       env: input.env,
       permission: "write" as const,
     }))
+    .use(limitSecretWrites)
     .use(audit("secret.write", auditTarget))
     .handler(async ({ context, input }) => {
       if (isReservedEnvName(input.key)) {
@@ -473,6 +529,7 @@ export const secretsRouter = {
         .update(secret)
         .set({ currentVersionId: created.id })
         .where(eq(secret.id, row.id));
+      await pruneVersions(context, row.id, next.version);
       return {
         ...row,
         version: next.version,
@@ -492,6 +549,7 @@ export const secretsRouter = {
       env: input.env,
       permission: "write" as const,
     }))
+    .use(limitSecretWrites)
     .use(audit("secret.write", auditTarget))
     .handler(async ({ context, input }) => {
       if (isReservedEnvName(input.key)) {
@@ -548,6 +606,7 @@ export const secretsRouter = {
       env: input.env,
       permission: "write" as const,
     }))
+    .use(limitSecretWrites)
     .use(audit("secret.rollback", auditTarget))
     .handler(async ({ context, input }) => {
       if (isReservedEnvName(input.key)) {

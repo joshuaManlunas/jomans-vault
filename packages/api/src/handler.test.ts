@@ -33,6 +33,10 @@ import { createContext } from "./context";
 import { createVaultApiHandler } from "./handler";
 import { generateOpenApiSpec } from "./openapi";
 import { appRouter } from "./routers/index";
+import {
+  SECRET_VERSION_RETENTION,
+  SECRET_WRITE_RATE_LIMIT,
+} from "./routers/secrets";
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -250,10 +254,9 @@ interface TestUser {
 }
 let userA: TestUser;
 let userB: TestUser;
+const peerAddress = "192.0.2.1";
 const requestMetadata = {
   "User-Agent": "Vault API test",
-  "X-Forwarded-For": " 192.0.2.1 , 192.0.2.2",
-  "X-Real-IP": "192.0.2.3",
 };
 const keyBytes = parseMasterKey(masterKey);
 
@@ -302,7 +305,8 @@ const projectRequest = async (
         "Content-Type": "application/json",
       },
       body: body === undefined ? undefined : JSON.stringify(body),
-    })
+    }),
+    peerAddress
   );
   expect(response.headers.get("Cache-Control")).toBe("private, no-store");
   return response;
@@ -690,22 +694,22 @@ test("RPC projects.create shares the master key and projects with REST", async (
 });
 
 test.each([
-  {
-    headers: new Headers({ "X-Real-IP": "192.0.2.4" }),
-    ip: "192.0.2.4",
-    userAgent: null,
-  },
-  { headers: new Headers(), ip: null, userAgent: null },
+  { clientAddress: "::ffff:192.0.2.4", ip: "192.0.2.4" },
+  { clientAddress: undefined, ip: null },
 ])(
-  "context records fallback request metadata $ip",
-  async ({ headers, ip, userAgent }) => {
+  "context takes the IP from the socket peer, never forwarding headers: $ip",
+  async ({ clientAddress, ip }) => {
     const context = await createContext({
       db,
       auth,
-      headers,
+      headers: new Headers({
+        "X-Forwarded-For": "198.51.100.9",
+        "X-Real-IP": "198.51.100.9",
+      }),
       masterKey: keyBytes,
+      clientAddress,
     });
-    expect(context).toMatchObject({ ip, userAgent });
+    expect(context.ip).toBe(ip);
   }
 );
 
@@ -2760,6 +2764,159 @@ test("a restore that loses to a fresh set returns conflict and rolls back all wr
     lock.release();
   }
 });
+
+const signupWriter = async (projectSlug: string) => {
+  const writer = await signupUser(`${projectSlug}@example.com`);
+  expect(await createStatus(projectSlug, writer.cookie)).toBe(201);
+  expect(await createEnvironmentStatus(projectSlug, "dev", writer.cookie)).toBe(
+    201
+  );
+  return writer;
+};
+const versionRange = (from: number, to: number) =>
+  Array.from({ length: to - from + 1 }, (_, index) => from + index);
+const statusOf = async (response: Promise<Response>) => {
+  const { status } = await response;
+  return status;
+};
+const jsonOf = async (response: Promise<Response>): Promise<unknown> => {
+  const resolved = await response;
+  return await resolved.json();
+};
+
+test("a secret keeps only its newest versions across sets and rollbacks while every write stays audited", async () => {
+  const projectSlug = "version-retention";
+  const writer = await signupWriter(projectSlug);
+  const route = async (method: string, path: string, body?: unknown) =>
+    await secretRouteRequest(
+      method,
+      projectSlug,
+      "dev",
+      path,
+      body,
+      writer.cookie
+    );
+  const history = async () => {
+    const response = await route("GET", "/KEY/versions");
+    expect(response.status).toBe(200);
+    return z
+      .array(z.object({ version: z.number() }))
+      .parse(await response.json())
+      .map((entry) => entry.version);
+  };
+  const sets = SECRET_VERSION_RETENTION + 2;
+  /* oxlint-disable no-await-in-loop -- Versions must be appended in order. */
+  for (const version of versionRange(1, sets)) {
+    const response = await route("PUT", "/KEY", { value: `v${version}` });
+    expect(response.status).toBe(200);
+  }
+  /* oxlint-enable no-await-in-loop */
+  expect(await history()).toEqual(versionRange(3, sets));
+  expect(await jsonOf(route("GET", "/KEY"))).toEqual({
+    key: "KEY",
+    value: `v${sets}`,
+    version: sets,
+  });
+  expect(await statusOf(route("POST", "/KEY/rollback", { version: 2 }))).toBe(
+    404
+  );
+  await expectSet(
+    await route("POST", "/KEY/rollback", { version: 3 }),
+    "KEY",
+    sets + 1
+  );
+  expect(await history()).toEqual(versionRange(4, sets + 1));
+  expect(await jsonOf(route("GET", "/KEY"))).toEqual({
+    key: "KEY",
+    value: "v3",
+    version: sets + 1,
+  });
+  const projectRow = firstRow(await ownedRows(projectSlug, writer.id));
+  const events = await db
+    .select({ action: auditEvent.action })
+    .from(auditEvent)
+    .where(eq(auditEvent.projectId, projectRow.id));
+  expect(
+    events.filter((event) => event.action === "secret.write")
+  ).toHaveLength(sets);
+  expect(
+    events.filter((event) => event.action === "secret.rollback")
+  ).toHaveLength(1);
+}, 30_000);
+
+test("secret writes are rate limited per user across write routes and API keys, not reads or other users", async () => {
+  const projectSlug = "write-rate-limit";
+  const writer = await signupWriter(projectSlug);
+  const keyResponse = await handler(
+    new Request(`${baseURL}/api/v1/api-keys`, {
+      method: "POST",
+      headers: { cookie: writer.cookie, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "CI",
+        scope: { projects: { [projectSlug]: ["dev"] } },
+        permissions: ["read", "reveal", "write", "delete"],
+      }),
+    })
+  );
+  expect(keyResponse.status).toBe(201);
+  const { key } = z.object({ key: z.string() }).parse(await keyResponse.json());
+  const keyRequest = async (method: string, path: string, body?: unknown) =>
+    await handler(
+      new Request(
+        `${baseURL}/api/v1/projects/${projectSlug}/envs/dev/secrets${path}`,
+        {
+          method,
+          headers: { "x-api-key": key, "Content-Type": "application/json" },
+          body: body === undefined ? undefined : JSON.stringify(body),
+        }
+      )
+    );
+  const statuses = await Promise.all(
+    versionRange(1, SECRET_WRITE_RATE_LIMIT).map(
+      async (index) =>
+        await statusOf(keyRequest("PUT", `/K${index}`, { value: "x" }))
+    )
+  );
+  expect(new Set(statuses)).toEqual(new Set([200]));
+  const before = await secretState();
+  const refused = await Promise.all([
+    keyRequest("PUT", "/K1", { value: "y" }),
+    keyRequest("PATCH", "/K1", { value: "y", expectedVersion: 1 }),
+    keyRequest("POST", "/K1/rollback", { version: 1 }),
+    keyRequest("DELETE", "/K1"),
+    secretRequest(
+      "PUT",
+      projectSlug,
+      "dev",
+      "K1",
+      { value: "y" },
+      writer.cookie
+    ),
+  ]);
+  expect(refused.map((response) => response.status)).toEqual(
+    refused.map(() => 429)
+  );
+  expect(
+    await Promise.all(refused.map(async (response) => await response.json()))
+  ).toEqual(
+    refused.map(() => expect.objectContaining({ code: "TOO_MANY_REQUESTS" }))
+  );
+  expect(await secretState()).toEqual(before);
+  expect(await statusOf(keyRequest("GET", "/K1"))).toBe(200);
+  const other = await signupWriter("write-rate-limit-other");
+  expect(
+    await statusOf(
+      secretRequest(
+        "PUT",
+        "write-rate-limit-other",
+        "dev",
+        "K1",
+        { value: "z" },
+        other.cookie
+      )
+    )
+  ).toBe(200);
+}, 30_000);
 
 test("safe update and rollback never return or log plaintext and store only encrypted values", async () => {
   const projectSlug = "safe-private";

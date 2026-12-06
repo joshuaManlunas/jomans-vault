@@ -21,9 +21,11 @@ Create two Dokploy Compose services from this repository with Compose type **Doc
 
 Dokploy writes each service's **Environment** values to `.env` beside its Compose file. Set the vault's production variables on the web stack. The docs stack needs no environment variables.
 
+Behind a reverse proxy, always set `TRUSTED_IP_HEADERS`; without it the server cannot tell clients apart. On Dokploy without Cloudflare, set `TRUSTED_IP_HEADERS=x-real-ip`: Traefik replaces a caller's `X-Real-Ip` with the connecting address, unless its entrypoint is configured to trust forwarded headers.
+
 When the vault domain is proxied by Cloudflare, set `TRUSTED_IP_HEADERS=cf-connecting-ip` in the web stack's **Environment**. The server must accept web traffic only from Cloudflare: use Cloudflare Tunnel, or a firewall allowing ports 80/443 only from [Cloudflare's published IP ranges](https://www.cloudflare.com/ips/). Traefik passes `CF-Connecting-IP` through unchanged, so a direct request could forge it.
 
-`TRUSTED_IP_HEADERS` is an optional, comma-separated list of header names, checked in order for a single valid IP address. Only listed headers are read when it is set. Leaving it unset keeps the old rule: caller-controlled `X-Forwarded-For` / `X-Real-IP` for audit and CLI login limits, and one shared Better Auth rate-limit bucket in production when its default header cannot resolve an address. The variable reaches the container through the env file; the Compose files and VPS override need no change.
+`TRUSTED_IP_HEADERS` is an optional, comma-separated list of header names, checked in order for a single valid IP address. Only listed headers are read when it is set. Leaving it unset, the vault API ignores `X-Forwarded-For` / `X-Real-IP` and uses the connection's socket address for audit events and the CLI login and MCP failed-authentication limits. Behind a proxy that address is the proxy's: audit events record it, all unauthenticated MCP callers share one limit, and a proxy on a private network leaves CLI login with only the global limit. Better Auth's own rate limits are separate: in production they share one bucket when its default header cannot resolve an address. The variable reaches the container through the env file; the Compose files and VPS override need no change.
 
 ## 1. Prerequisites and VPS hardening
 

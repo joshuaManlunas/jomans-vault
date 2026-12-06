@@ -39,7 +39,7 @@ A new API key defaults to `read` only. A `jv login` approval starts with `read` 
 
 ## Reserved environment names
 
-Names that control interpreter startup, module loading, dynamic loaders or shell startup are reserved, including command search paths. The exact names and the `DYLD_` prefix are defined in `packages/api/src/reserved-env.ts`. Creating, replacing and rolling back these keys is refused for both API keys and signed-in users.
+Reserved names include command search paths, controls for interpreter or shell startup, module and library loading, and settings that let tools choose commands or load configuration. Examples include `GIT_SSH_COMMAND`, `GIT_CONFIG_GLOBAL`, `EDITOR`, `PAGER` and `RUSTC_WRAPPER`. The full policy in `packages/api/src/reserved-env.ts` includes the `DYLD_`, `GIT_CONFIG_KEY_` and `GIT_CONFIG_VALUE_` prefixes. The vault rejects creating, replacing and rolling back these keys for both API keys and signed-in users.
 
 `jv run` and CLI MCP `run` skip stored reserved names, including values from older servers. `jv run` warns on stderr with the skipped names; MCP `run` reports the warning through `skippedKeys`. The caller's own environment values remain available. `jv export`, the export API and the Varlock plugin still return stored reserved names. Owners can still list, reveal, inspect history and delete them.
 
@@ -59,9 +59,17 @@ The action depends on its audit event being written. Data changes and their even
 
 The owner reads the log at `/audit` in the web app, or through `GET /api/v1/audit` with a user session. API keys cannot read it.
 
+## Secret write limits and version retention
+
+Each secret keeps its newest 100 versions. Adding a version (set, safe update or rollback) deletes older ones in the same transaction, so version history lists at most 100 entries and rolling back to a deleted version returns `404`. The current value is never deleted.
+
+Secret writes (set, safe update, rollback and delete) are limited to 300 per minute per user, counted across the user's session and all of their API keys, through the HTTP API, the web app and MCP `set_secret`. A limited write returns `429` (`TOO_MANY_REQUESTS`) and changes nothing; reads are not limited. Counters are per server process and reset on restart.
+
+Audit events are never pruned; the write limit is what bounds their growth.
+
 ## Login request limits
 
-Opening a CLI login request allows 20 opens per client and 500 globally in a sliding 10-minute window. Exceeding either returns `429`. The global limit provides the storage guarantee even when clients forge addresses. With `TRUSTED_IP_HEADERS` set, the per-client limit uses only the listed headers, groups IPv6 addresses by /64, and treats IPv4-mapped IPv6 as IPv4. It is as trustworthy as the proxy that sets them. Unset, it uses the first `X-Forwarded-For` entry, falling back to `X-Real-IP`; those headers are client-supplied. See the [deploy guide](/docs/deploy) for proxy configuration and reachability requirements.
+Opening a CLI login request allows 20 opens per client and 500 globally in a sliding 10-minute window. Exceeding either returns `429`. The global limit provides the storage guarantee even when clients forge addresses. With `TRUSTED_IP_HEADERS` set, the per-client limit uses only the listed headers, groups IPv6 addresses by /64, and treats IPv4-mapped IPv6 as IPv4. It is as trustworthy as the proxy that sets them. Unset, forwarding headers are ignored and the limit uses the connection's socket address, grouped the same way. A private, loopback or missing socket address (usually a reverse proxy) gets no per-client limit, only the global one, so set `TRUSTED_IP_HEADERS` behind a proxy. See the [deploy guide](/docs/deploy) for proxy configuration and reachability requirements.
 
 Accepted opens delete up to 100 requests that expired more than one hour ago. Requests remain available during that one-hour retention period after expiry, and cleanup never deletes or revokes issued API keys.
 
@@ -74,5 +82,5 @@ Accepted opens delete up to 100 requests that expired more than one hour ago. Re
 - **A plaintext permission holder copying values out.** `reveal` and `inject` allow this. The audit log records that access happened, not where the value went.
 - **Changes to ordinary values by a write key.** A `write` key can still change ordinary values that later commands receive. Reserved-name checks do not validate how a command uses those values.
 - **A stolen API key.** It works within its scope and permissions until revoked or expired. Keep it private and revoke it when exposed.
-- **Spoofed audit IP addresses.** With `TRUSTED_IP_HEADERS` set, the server records a canonical IP only from the listed headers, preserving the full IPv6 host address and converting IPv4-mapped IPv6 to IPv4; it is as trustworthy as the proxy that sets them. Unset, it records the first `X-Forwarded-For` entry, falling back to `X-Real-IP`, both client-supplied headers. Follow the [deploy guide](/docs/deploy) to ensure callers cannot forge the trusted header; an IP is not verified identity.
-- **Plain HTTP outside localhost.** `http://` exposes keys and values in transit. Use HTTPS when reaching the vault over a network.
+- **Spoofed audit IP addresses.** With `TRUSTED_IP_HEADERS` set, the server records a canonical IP only from the listed headers, preserving the full IPv6 host address and converting IPv4-mapped IPv6 to IPv4; it is as trustworthy as the proxy that sets them. Unset, it ignores forwarding headers and records the connection's socket address, which behind a reverse proxy is the proxy's. Follow the [deploy guide](/docs/deploy) to ensure callers cannot forge the trusted header; an IP is not verified identity.
+- **Plain HTTP outside loopback.** `http://` exposes keys and values in transit. The `jv` CLI only accepts `http://` for loopback hosts (`localhost`, `127.0.0.0/8`, and `[::1]`) and requires `https://` for all other hosts. Direct HTTP API callers must also use HTTPS over a network.

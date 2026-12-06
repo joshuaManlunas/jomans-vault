@@ -15,7 +15,10 @@ export interface VaultApiHandlerOptions {
   masterKey: string | undefined;
 }
 
-export type VaultApiHandler = (request: Request) => Promise<Response>;
+export type VaultApiHandler = (
+  request: Request,
+  clientAddress?: string
+) => Promise<Response>;
 
 export const createVaultApiHandler = ({
   db,
@@ -32,7 +35,7 @@ export const createVaultApiHandler = ({
     ],
   });
 
-  return async (request) => {
+  return async (request, clientAddress) => {
     const { response } = await handler.handle(request, {
       prefix: "/api/v1",
       context: await createContext({
@@ -40,6 +43,7 @@ export const createVaultApiHandler = ({
         auth,
         headers: request.headers,
         masterKey: parsedMasterKey,
+        clientAddress,
       }),
     });
     const result = response ?? new Response("Not found", { status: 404 });

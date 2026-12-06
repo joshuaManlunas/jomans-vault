@@ -1,3 +1,5 @@
+# Meant to sit behind a reverse proxy: set TRUSTED_IP_HEADERS in apps/web/.env to the header that
+# proxy overwrites, or every client appears as the proxy. See apps/fumadocs/content/docs/deploy.mdx.
 services:
   web:
     ports: !override

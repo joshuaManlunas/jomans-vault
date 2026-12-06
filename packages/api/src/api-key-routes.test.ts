@@ -54,9 +54,9 @@ const scope = { projects: { "my-app": ["development"] } };
 const listPath = "/projects/my-app/envs/development/secrets";
 const valuePath = `${listPath}/TOKEN`;
 const exportPath = "/projects/my-app/envs/development/export";
+const peerAddress = "192.0.2.10";
 const requestMetadata = {
   "User-Agent": "API key management test",
-  "X-Forwarded-For": "192.0.2.10, 192.0.2.11",
 };
 const summarySchema = z
   .object({
@@ -119,7 +119,8 @@ const request = async (
         ...headers,
       },
       body: body === undefined ? undefined : JSON.stringify(body),
-    })
+    }),
+    peerAddress
   );
 const createKey = async (
   input: Record<string, unknown> = {},

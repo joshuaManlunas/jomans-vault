@@ -87,14 +87,16 @@ const request = async (
   method: string,
   path: string,
   headers: Record<string, string> = {},
-  body?: unknown
+  body?: unknown,
+  clientAddress?: string
 ) =>
   await handler(
     new Request(`${baseURL}/api/v1${path}`, {
       method,
       headers: { "Content-Type": "application/json", ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
-    })
+    }),
+    clientAddress
   );
 const expectStatus = async (pending: Promise<Response>, status: number) => {
   const response = await pending;
@@ -138,7 +140,7 @@ const open = async (
     request(
       "POST",
       "/login-requests",
-      { "X-Forwarded-For": crypto.randomUUID(), ...headers },
+      headers,
       body ?? { machineName: "  laptop  " }
     ),
     201
@@ -906,8 +908,14 @@ const limitedBody = {
   message: "Too many login requests. Try again later.",
   defined: true,
 };
-const rawOpen = (headers: Record<string, string> = {}) =>
-  request("POST", "/login-requests", headers, { machineName: "limit-test" });
+const rawOpen = (peer?: string, headers: Record<string, string> = {}) =>
+  request(
+    "POST",
+    "/login-requests",
+    headers,
+    { machineName: "limit-test" },
+    peer
+  );
 const expectLimited = async (pending: Promise<Response>) => {
   const response = await expectStatus(pending, 429);
   expect(await response.json()).toEqual(limitedBody);
@@ -932,50 +940,40 @@ const seedRequests = async (
   return rows.map((row) => row.id);
 };
 
-test.each([null, "192.0.2.90"])(
-  "per-client limit for %j persists across handlers, rejects without writes, and resets",
-  async (clientIp) => {
-    const headers: Record<string, string> =
-      clientIp === null ? {} : { "X-Forwarded-For": clientIp };
-    await db
-      .update(loginRequest)
-      .set({ createdAt: new Date(Date.now() - loginRequestWindowMs - 1000) })
-      .where(sql`${loginRequest.clientIp} IS NOT DISTINCT FROM ${clientIp}`);
-    for (const _ of Array.from({ length: perClientLoginRequestLimit })) {
-      // oxlint-disable-next-line no-await-in-loop -- Fill one bucket through successive accepted opens.
-      await expectStatus(rawOpen(headers), 201);
-    }
-    const staleIds = await seedRequests(1, "stale-rejection", true);
-    const before = await snapshot();
-    await expectLimited(rawOpen(headers));
-    expect(await snapshot()).toEqual(before);
-    const restarted = createVaultApiHandler({
-      db,
-      auth,
-      masterKey: Buffer.alloc(32, 1).toString("base64"),
-    });
-    await expectLimited(
-      restarted(
-        new Request(`${baseURL}/api/v1/login-requests`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", ...headers },
-          body: JSON.stringify({ machineName: "restart" }),
-        })
-      )
-    );
-    expect(await snapshot()).toEqual(before);
-    await expectStatus(
-      rawOpen({ "X-Forwarded-For": crypto.randomUUID() }),
-      201
-    );
-    await db
-      .update(loginRequest)
-      .set({ createdAt: new Date(Date.now() - loginRequestWindowMs - 1000) })
-      .where(sql`${loginRequest.clientIp} IS NOT DISTINCT FROM ${clientIp}`);
-    await expectStatus(rawOpen(headers), 201);
-    await db.delete(loginRequest).where(inArray(loginRequest.id, staleIds));
+test("per-client limit persists across handlers, rejects without writes, and resets", async () => {
+  const peer = "192.0.2.90";
+  for (const _ of Array.from({ length: perClientLoginRequestLimit })) {
+    // oxlint-disable-next-line no-await-in-loop -- Fill one bucket through successive accepted opens.
+    await expectStatus(rawOpen(peer), 201);
   }
-);
+  const staleIds = await seedRequests(1, "stale-rejection", true);
+  const before = await snapshot();
+  await expectLimited(rawOpen(peer));
+  expect(await snapshot()).toEqual(before);
+  const restarted = createVaultApiHandler({
+    db,
+    auth,
+    masterKey: Buffer.alloc(32, 1).toString("base64"),
+  });
+  await expectLimited(
+    restarted(
+      new Request(`${baseURL}/api/v1/login-requests`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ machineName: "restart" }),
+      }),
+      peer
+    )
+  );
+  expect(await snapshot()).toEqual(before);
+  await expectStatus(rawOpen("192.0.2.92"), 201);
+  await db
+    .update(loginRequest)
+    .set({ createdAt: new Date(Date.now() - loginRequestWindowMs - 1000) })
+    .where(eq(loginRequest.clientIp, peer));
+  await expectStatus(rawOpen(peer), 201);
+  await db.delete(loginRequest).where(inArray(loginRequest.id, staleIds));
+});
 
 test.each([
   {
@@ -1044,15 +1042,52 @@ test.each([
   }
 );
 
-test("unset trusted headers preserve raw IPv6 and non-IP client keys", async () => {
-  for (const address of ["2001:DB8::ABCD", "Caller-Chosen-Key"]) {
-    // oxlint-disable-next-line no-await-in-loop -- Exercise each legacy client key through the API.
-    const opened = await open(undefined, { "X-Forwarded-For": address });
-    // oxlint-disable-next-line no-await-in-loop -- Verify no canonicalization occurs in the unset mode.
-    const row = await storedRequest(opened.id);
-    expect(row.clientIp).toBe(address);
+const spoofedOpen = (peer: string, forged: string) =>
+  rawOpen(peer, { "X-Forwarded-For": forged, "X-Real-IP": forged });
+
+test.each([
+  {
+    name: "one public peer",
+    first: "198.51.100.20",
+    second: "198.51.100.20",
+  },
+  {
+    name: "one IPv6 /64",
+    first: "2001:db8:aaaa:bbbb::1",
+    second: "2001:DB8:AAAA:BBBB::2",
+  },
+])(
+  "forwarding headers cannot reset the per-client limit for $name",
+  async ({ first, second }) => {
+    for (const _ of Array.from({ length: perClientLoginRequestLimit })) {
+      // oxlint-disable-next-line no-await-in-loop -- Fill the caller's bucket with successive opens.
+      await expectStatus(spoofedOpen(first, "203.0.113.1"), 201);
+    }
+    await expectLimited(spoofedOpen(second, "203.0.113.2"));
   }
-});
+);
+
+test.each([
+  { name: "no peer", peer: undefined, stored: null },
+  { name: "private proxy peer", peer: "172.18.0.2", stored: "172.18.0.2" },
+  {
+    name: "mapped loopback peer",
+    peer: "::ffff:127.0.0.1",
+    stored: "127.0.0.1",
+  },
+])(
+  "without trusted headers, $name does not share one per-client quota",
+  async ({ peer, stored }) => {
+    await seedRequests(perClientLoginRequestLimit, stored);
+    const response = await expectStatus(
+      rawOpen(peer, { "X-Forwarded-For": "203.0.113.1" }),
+      201
+    );
+    const { id } = openSchema.parse(await response.json());
+    const row = await storedRequest(id);
+    expect(row.clientIp).toBe(stored);
+  }
+);
 
 test("global limit rejects forged new clients without writes", async () => {
   const rows = Array.from({ length: globalLoginRequestLimit }, () => ({
@@ -1066,7 +1101,7 @@ test("global limit rejects forged new clients without writes", async () => {
   await db.insert(loginRequest).values(rows);
   try {
     const before = await snapshot();
-    await expectLimited(rawOpen({ "X-Forwarded-For": crypto.randomUUID() }));
+    await expectLimited(rawOpen("192.0.2.93"));
     expect(await snapshot()).toEqual(before);
   } finally {
     await db.delete(loginRequest).where(
@@ -1082,7 +1117,7 @@ test("concurrent opens share exactly three remaining slots", async () => {
   const clientIp = "192.0.2.91";
   await seedRequests(perClientLoginRequestLimit - 3, clientIp);
   const responses = await Promise.all(
-    Array.from({ length: 10 }, () => rawOpen({ "X-Forwarded-For": clientIp }))
+    Array.from({ length: 10 }, () => rawOpen(clientIp))
   );
   expect(responses.filter((response) => response.status === 201)).toHaveLength(
     3
@@ -1096,13 +1131,6 @@ test("concurrent opens share exactly three remaining slots", async () => {
       .from(loginRequest)
       .where(eq(loginRequest.clientIp, clientIp))
   ).toHaveLength(perClientLoginRequestLimit);
-});
-
-test("client addresses are truncated to 64 characters", async () => {
-  const address = "a".repeat(80);
-  const opened = await open(undefined, { "X-Forwarded-For": address });
-  const row = await storedRequest(opened.id);
-  expect(row.clientIp).toBe(address.slice(0, 64));
 });
 
 test.each(["pending", "approved", "denied", "collected"] as const)(

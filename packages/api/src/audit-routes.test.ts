@@ -40,8 +40,8 @@ const handler = createVaultApiHandler({
   ),
 });
 const plaintext = "audit-test-secret-never-returned";
+const peerAddress = "192.0.2.16";
 const metadata = {
-  "X-Forwarded-For": "192.0.2.16",
   "User-Agent": "Audit route test",
 };
 const eventSchema = z
@@ -93,7 +93,8 @@ const request = async (
       method,
       headers: { ...metadata, "Content-Type": "application/json", ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
-    })
+    }),
+    peerAddress
   );
 const signupUser = async (email: string): Promise<TestUser> => {
   const response = await auth.handler(
@@ -270,7 +271,7 @@ test("own events include user and key actors, key lifecycle targets and descendi
       actorType: "apiKey",
       actorId: owner.key.id,
       projectId: owner.projectId,
-      ip: metadata["X-Forwarded-For"],
+      ip: peerAddress,
       userAgent: metadata["User-Agent"],
     })
   );

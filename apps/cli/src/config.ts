@@ -51,6 +51,20 @@ export const writeRememberedUrl = async (
   await writePrivateJson(pathModule.join(dir, "config.json"), { url });
 };
 
+const ipv4LoopbackPattern =
+  /^127(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/u;
+
+const isLoopbackHost = (hostname: string): boolean => {
+  const lower = hostname.toLowerCase();
+  if (lower === "[::1]" || ipv4LoopbackPattern.test(lower)) {
+    return true;
+  }
+  const bare = lower.endsWith(".") ? lower.slice(0, -1) : lower;
+  // Only the exact name: *.localhost goes to the system resolver, which may
+  // not map it to loopback.
+  return bare === "localhost";
+};
+
 export const resolveVaultUrl = async ({
   flag,
   env,
@@ -67,17 +81,25 @@ export const resolveVaultUrl = async ({
       "No vault URL. Pass --url <url>, set JV_URL, or log in once with --url."
     );
   }
+  let url: URL;
   try {
-    const url = new URL(value);
-    if (url.protocol === "http:" || url.protocol === "https:") {
-      return url.origin + url.pathname.replace(/\/+$/u, "");
-    }
+    url = new URL(value);
   } catch {
-    // Report all invalid URL forms with the same usage message.
+    throw new UsageError(
+      `Invalid vault URL "${value}": use an http:// or https:// URL.`
+    );
   }
-  throw new UsageError(
-    `Invalid vault URL "${value}": use an http:// or https:// URL.`
-  );
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw new UsageError(
+      `Invalid vault URL "${value}": use an http:// or https:// URL.`
+    );
+  }
+  if (url.protocol === "http:" && !isLoopbackHost(url.hostname)) {
+    throw new UsageError(
+      `Invalid vault URL "${value}": use https:// for non-loopback hosts (http:// is only allowed for localhost, 127.0.0.0/8, and [::1]).`
+    );
+  }
+  return url.origin + url.pathname.replace(/\/+$/u, "");
 };
 
 const slugSchema = z

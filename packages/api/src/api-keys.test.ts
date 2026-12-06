@@ -58,9 +58,9 @@ const secretValue = "private-api-key-test-value";
 const envPath = "/projects/my-app/envs/development";
 const listPath = `${envPath}/secrets`;
 const valuePath = `${listPath}/TOKEN`;
+const peerAddress = "192.0.2.10";
 const requestMetadata = {
   "User-Agent": "Scoped key test",
-  "X-Forwarded-For": "192.0.2.10, 192.0.2.11",
 };
 interface TestUser {
   cookie: string;
@@ -112,7 +112,8 @@ const request = async (
         ...headers,
       },
       body: body === undefined ? undefined : JSON.stringify(body),
-    })
+    }),
+    peerAddress
   );
 const keyRequest = async (
   key: string,
@@ -1076,16 +1077,18 @@ test("write-only rollback restores a key-deleted secret by copying ciphertext wi
 });
 
 test.each(
-  ["NODE_OPTIONS", "DYLD_INSERT_LIBRARIES"].flatMap((name) => [
-    { name, method: "PUT", suffix: "", body: { value: "refused" } },
-    {
-      name,
-      method: "PATCH",
-      suffix: "",
-      body: { value: "refused", expectedVersion: 1 },
-    },
-    { name, method: "POST", suffix: "/rollback", body: { version: 1 } },
-  ])
+  ["NODE_OPTIONS", "DYLD_INSERT_LIBRARIES", "GIT_SSH_COMMAND"].flatMap(
+    (name) => [
+      { name, method: "PUT", suffix: "", body: { value: "refused" } },
+      {
+        name,
+        method: "PATCH",
+        suffix: "",
+        body: { value: "refused", expectedVersion: 1 },
+      },
+      { name, method: "POST", suffix: "/rollback", body: { version: 1 } },
+    ]
+  )
 )(
   "$method refuses reserved $name without writes or audit",
   async ({ name, method, suffix, body }) => {

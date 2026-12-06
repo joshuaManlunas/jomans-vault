@@ -67,7 +67,6 @@ const secondValue = "private-second-mcp-value";
 const envPath = "/projects/my-app/envs/development";
 const metadata = {
   "User-Agent": "Vault MCP test",
-  "X-Forwarded-For": "192.0.2.10, 192.0.2.11",
 };
 const modernMeta = {
   [PROTOCOL_VERSION_META_KEY]: "2026-07-28",
@@ -149,7 +148,10 @@ const withClient = async (
         },
       },
       fetch: async (input, init) => {
-        const response = await handler(new Request(input.toString(), init));
+        const response = await handler(
+          new Request(input.toString(), init),
+          "192.0.2.10"
+        );
         expect(response.headers.get("Cache-Control")).toBe("private, no-store");
         expect(response.headers.has("Mcp-Session-Id")).toBe(false);
         expect(response.headers.get("Content-Type") ?? "").not.toContain(
@@ -803,7 +805,6 @@ test("concurrent modern calls keep request permissions and audit context isolate
               "Mcp-Method": "tools/call",
               "Mcp-Name": "set_secret",
               "User-Agent": entry.name,
-              "X-Forwarded-For": entry.ip,
             },
             "POST",
             JSON.stringify({
@@ -816,7 +817,8 @@ test("concurrent modern calls keep request permissions and audit context isolate
                 arguments: { ...target, key: entry.name, value: secretValue },
               },
             })
-          )
+          ),
+          entry.ip
         );
         expect(response.status).toBe(200);
         expect(response.headers.get("Content-Type")).toContain(
@@ -1220,7 +1222,7 @@ test("MCP key windows count served and oversized requests independently of IP", 
 
 test("MCP failed authentication shares an IP window across invalid credentials", async () => {
   const limited = createVaultMcpHandler({ db, auth, masterKey, now: () => 0 });
-  const headers = { "X-Forwarded-For": "192.0.2.50" };
+  const peer = "192.0.2.50";
   const credentials: Record<string, string>[] = [
     {},
     { Authorization: "Bearer malformed" },
@@ -1230,10 +1232,11 @@ test("MCP failed authentication shares an IP window across invalid credentials",
   ];
   /* oxlint-disable no-await-in-loop -- Verify successive failed authentications and Origin rejections before testing the exhausted bucket. */
   for (let count = 0; count < MCP_IP_RATE_LIMIT; count += 1) {
-    const origin = await limited(rawRequest({ ...headers, Origin: baseURL }));
+    const origin = await limited(rawRequest({ Origin: baseURL }), peer);
     expect(origin.status).toBe(403);
     const response = await limited(
-      rawRequest({ ...headers, ...credentials[count % credentials.length] })
+      rawRequest({ ...credentials[count % credentials.length] }),
+      peer
     );
     expect(response.status).toBe(401);
     expect(await response.text()).toBe(
@@ -1242,7 +1245,8 @@ test("MCP failed authentication shares an IP window across invalid credentials",
   }
   /* oxlint-enable no-await-in-loop */
   const refused = await limited(
-    rawRequest({ ...headers, Authorization: "Bearer invalid" })
+    rawRequest({ Authorization: "Bearer invalid" }),
+    peer
   );
   expect(refused.status).toBe(429);
   expect(await refused.text()).toBe(tooManyBody);
@@ -1250,34 +1254,28 @@ test("MCP failed authentication shares an IP window across invalid credentials",
   expect(refused.headers.get("Cache-Control")).toBe("private, no-store");
   expect(refused.headers.has("WWW-Authenticate")).toBe(false);
   const valid = await limited(
-    rawRequest({ ...headers, ...limitHeaders() }, "POST", listBody)
+    rawRequest(limitHeaders(), "POST", listBody),
+    peer
   );
   expect(valid.status).toBe(200);
-  const other = await limited(rawRequest({ "X-Forwarded-For": "192.0.2.51" }));
+  const other = await limited(rawRequest({}), "192.0.2.51");
   expect(other.status).toBe(401);
 });
 
-test("MCP failed authentication truncates IPs and shares missing addresses", async () => {
+test("MCP failed authentication cannot reset its window with forwarding headers", async () => {
   const limited = createVaultMcpHandler({ db, auth, masterKey, now: () => 0 });
-  const prefix = "a".repeat(64);
-  const addresses: Record<string, string>[] = [
-    {},
-    { "X-Forwarded-For": `${prefix}first` },
-  ];
-  /* oxlint-disable no-await-in-loop -- Fill and verify each address bucket before probing the same identity again. */
-  for (const headers of addresses) {
-    for (let count = 0; count < MCP_IP_RATE_LIMIT; count += 1) {
-      const response = await limited(rawRequest(headers));
-      expect(response.status).toBe(401);
-    }
+  /* oxlint-disable no-await-in-loop -- Fill the shared bucket before probing it with another forged address. */
+  for (let count = 0; count < MCP_IP_RATE_LIMIT; count += 1) {
+    const response = await limited(
+      rawRequest({ "X-Forwarded-For": `192.0.2.${count}` })
+    );
+    expect(response.status).toBe(401);
   }
   /* oxlint-enable no-await-in-loop */
-  const missing = await limited(rawRequest({}));
-  expect(missing.status).toBe(429);
-  const samePrefix = await limited(
-    rawRequest({ "X-Forwarded-For": `${prefix}second` })
+  const refused = await limited(
+    rawRequest({ "X-Forwarded-For": "198.51.100.9" })
   );
-  expect(samePrefix.status).toBe(429);
+  expect(refused.status).toBe(429);
 });
 
 test("MCP docs state the HTTP body and rate limits", async () => {

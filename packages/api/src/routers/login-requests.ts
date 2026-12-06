@@ -1,4 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
+import { BlockList, isIPv6 } from "node:net";
 
 import { normalizeIP } from "@better-auth/core/utils/ip";
 import {
@@ -28,6 +29,25 @@ const loginRequestLock = 904_202_601;
 const pairingAlphabet = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 const pairingCodeLength = 8;
 const maxPairingAttempts = 5;
+const privateNetworks = new BlockList();
+for (const [network, prefix] of [
+  ["10.0.0.0", 8],
+  ["100.64.0.0", 10],
+  ["127.0.0.0", 8],
+  ["169.254.0.0", 16],
+  ["172.16.0.0", 12],
+  ["192.168.0.0", 16],
+] as const) {
+  privateNetworks.addSubnet(network, prefix, "ipv4");
+}
+privateNetworks.addAddress("::1", "ipv6");
+privateNetworks.addSubnet("fc00::", 7, "ipv6");
+privateNetworks.addSubnet("fe80::", 10, "ipv6");
+// Without trusted headers, ip is the socket peer. A private peer is usually a
+// reverse proxy, so a per-client quota on it (or on no peer) would cap everyone.
+const hasClientQuota = ({ auth, ip }: Context) =>
+  Boolean(auth.options.advanced?.ipAddress?.ipAddressHeaders) ||
+  (ip !== null && !privateNetworks.check(ip, isIPv6(ip) ? "ipv6" : "ipv4"));
 const normalizePairingCode = (value: string) =>
   value.toUpperCase().replaceAll(/[\s-]/gu, "");
 const generatePairingCode = () => {
@@ -153,11 +173,9 @@ export const loginRequestsRouter = {
         normalizePairingCode(pairingCode)
       );
       const pollingSecretHash = await hashSecret(pollingSecret);
-      const ip =
-        context.ip && context.auth.options.advanced?.ipAddress?.ipAddressHeaders
-          ? normalizeIP(context.ip, { ipv6Subnet: 64 })
-          : context.ip;
-      const clientIp = ip?.slice(0, 64) ?? null;
+      const clientIp = context.ip
+        ? normalizeIP(context.ip, { ipv6Subnet: 64 })
+        : null;
       return await context.db.transaction(async (transaction) => {
         await transaction.execute(
           sql`SELECT pg_advisory_xact_lock(${loginRequestLock})`
@@ -182,7 +200,8 @@ export const loginRequestsRouter = {
           );
         if (
           (globalCount?.total ?? 0) >= globalLoginRequestLimit ||
-          (clientCount?.total ?? 0) >= perClientLoginRequestLimit
+          (hasClientQuota(context) &&
+            (clientCount?.total ?? 0) >= perClientLoginRequestLimit)
         ) {
           throw errors.TOO_MANY_REQUESTS();
         }

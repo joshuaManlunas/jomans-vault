@@ -48,6 +48,10 @@ const toolError = (error: unknown): CallToolResult => {
         text = "Invalid input";
         break;
       }
+      case "TOO_MANY_REQUESTS": {
+        text = "Too many requests";
+        break;
+      }
       default: {
         break;
       }
@@ -240,7 +244,7 @@ export const createVaultMcpHandler = ({
     // Listen streams ignore responseMode; refuse them before the SSE ack.
     maxSubscriptions: 0,
   });
-  return async (request) => {
+  return async (request, clientAddress) => {
     let response: Response;
     if (request.headers.has("Origin")) {
       response = httpError(403, -32_600, "Forbidden");
@@ -250,11 +254,12 @@ export const createVaultMcpHandler = ({
         auth,
         headers: request.headers,
         masterKey: parsedMasterKey,
+        clientAddress,
       });
       const rate =
         context.principal?.type === "apiKey"
           ? keyLimiter.take(context.principal.keyId)
-          : ipLimiter.take(context.ip?.slice(0, 64) ?? null);
+          : ipLimiter.take(context.ip);
       if (!rate.allowed) {
         response = httpError(429, -32_000, "Too many requests");
         response.headers.set("Retry-After", String(rate.retryAfterSeconds));
