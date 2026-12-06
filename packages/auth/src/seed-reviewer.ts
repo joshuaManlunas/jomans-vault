@@ -28,7 +28,11 @@ export interface SeedReviewerResult {
 export const readEnvFile = (envFilePath: string): NodeJS.Dict<string> =>
   existsSync(envFilePath) ? parseEnv(readFileSync(envFilePath, "utf-8")) : {};
 
+/** Reviewer env var names from the local factory config; defaults when that config is absent. */
 export const readReviewerEnvNames = (configPath: string): ReviewerEnvNames => {
+  if (!existsSync(configPath)) {
+    return { emailEnv: DEFAULT_EMAIL_ENV, passwordEnv: DEFAULT_PASSWORD_ENV };
+  }
   const raw = JSON.parse(readFileSync(configPath, "utf-8")) as {
     review_account?: {
       email_env?: string;

@@ -5,7 +5,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { createAuth } from "../packages/auth/src/index";
-import { readEnvFile } from "../packages/auth/src/seed-reviewer";
+import {
+  readEnvFile,
+  readReviewerEnvNames,
+} from "../packages/auth/src/seed-reviewer";
 import { createDb } from "../packages/db/src/index";
 
 const repoRoot = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -128,4 +131,13 @@ test("the apps/web/.env fallback drops inline comments and quotes", () => {
   } finally {
     rmSync(dir, { force: true, recursive: true });
   }
+});
+
+test("reviewer env names fall back to defaults without a factory config", () => {
+  expect(
+    readReviewerEnvNames(path.join(tmpdir(), "missing-factory-config.json"))
+  ).toEqual({
+    emailEnv: "FACTORY_REVIEW_EMAIL",
+    passwordEnv: "FACTORY_REVIEW_PASSWORD",
+  });
 });
