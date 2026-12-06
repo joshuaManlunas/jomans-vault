@@ -38,5 +38,6 @@ Each project has its own data key, wrapped with AES-256-GCM under a master key t
 - [Agent quickstart](apps/fumadocs/content/docs/agent-quickstart.mdx): give a coding agent scoped access
 - [CLI reference](apps/fumadocs/content/docs/cli.mdx): every `jv` command
 - [Deploy and back up](apps/fumadocs/content/docs/deploy.mdx): run it in production
+- [Contributing](CONTRIBUTING.md): report issues, run checks locally, and open a pull request
 
 Licensed under the [MIT License](LICENSE).

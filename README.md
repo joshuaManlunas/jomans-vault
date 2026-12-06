@@ -154,3 +154,7 @@ jomans-vault/
 ## Better Auth Schema Generation
 
 After changing auth plugins or schema options, run `bun run auth:generate` from the project root. The script runs the Better Auth CLI through `varlock run` from the owning app directory, loading the auth instance from `src/services.ts`. Review the schema changes, then use your ORM's migration workflow to apply them.
+
+## Contributing
+
+Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for reporting issues, local setup, validation checks, and the pull request workflow.
