@@ -21,6 +21,11 @@ It keeps API keys, tokens, database URLs and other secrets out of `.env` files a
 | HTTP API | Versioned REST API with an OpenAPI spec, for scripts and integrations |
 | MCP endpoint | Lets MCP-capable agents list keys and set secrets over HTTP with a scoped key |
 | Varlock plugin | Resolves `jv()` values inside a Varlock schema |
+| Docs site | The official documentation, a [Fumadocs](https://fumadocs.dev) app in `apps/fumadocs`: quickstarts, CLI reference, security model and an API reference generated from the OpenAPI spec |
+
+## Official documentation
+
+The repo ships its own documentation site in `apps/fumadocs`. Run it locally with `cd apps/fumadocs && bun run dev` and open http://localhost:4000, or deploy it alongside the vault with `docker-compose.docs.yml`. The pages live as MDX in `apps/fumadocs/content/docs/`, so the links below also work straight from GitHub.
 
 ## Security in one paragraph
 
