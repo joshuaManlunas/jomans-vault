@@ -98,7 +98,9 @@ export const run = async ({
   const values = await exportValues({ url, project, environment, credentials });
   const skippedKeys = Object.keys(values).filter(isReservedEnvName).toSorted();
   const injectedValues = Object.fromEntries(
-    Object.entries(values).filter(([name]) => !isReservedEnvName(name))
+    Object.entries(values).filter(
+      ([name]) => !isReservedEnvName(name.toLowerCase())
+    )
   );
   if (skippedKeys.length > 0) {
     console.error(
