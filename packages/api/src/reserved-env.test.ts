@@ -20,6 +20,7 @@ test.each([
   "GIT_SSH_COMMAND",
   "GIT_CONFIG_KEY_0",
   "GIT_CONFIG_VALUE_12",
+  "BASH_FUNC_ls%%",
   "EDITOR",
   "PROMPT_COMMAND",
   "RUSTC_WRAPPER",
