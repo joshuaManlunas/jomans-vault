@@ -48,6 +48,7 @@ export const RESERVED_ENV_NAMES: readonly string[] = [
   "ZDOTDIR",
 ];
 export const RESERVED_ENV_PREFIXES: readonly string[] = [
+  "BASH_FUNC_",
   "DYLD_",
   "GIT_CONFIG_KEY_",
   "GIT_CONFIG_VALUE_",
