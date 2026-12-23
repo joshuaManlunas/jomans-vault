@@ -6,6 +6,7 @@ import type { CallToolResult } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import * as z from "zod";
 
+import { version } from "../version.json";
 import { findLink, resolveVaultUrl } from "./config";
 import type { CredentialStore } from "./credentials";
 import { fetchValues } from "./run";
@@ -167,7 +168,7 @@ export const mcp = async ({
   };
   const handle = serveStdio(() => {
     const server = new McpServer(
-      { name: "jv", version: "1.0.0" },
+      { name: "jv", version },
       { capabilities: { tools: {} } }
     );
     server.registerTool(

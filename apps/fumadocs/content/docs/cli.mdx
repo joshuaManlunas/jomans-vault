@@ -15,7 +15,7 @@ git clone https://github.com/joshuaManlunas/jomans-vault && cd jomans-vault && .
 
 The script finds the repository from its own location, so you can run it from any working directory. It runs `bun install --frozen-lockfile` and `bun run build:cli`, then copies `apps/cli/dist/jv` to `$HOME/.local/bin/jv` with mode `755`. Set `JV_INSTALL_DIR` to choose another directory. An unset or empty value uses `$HOME/.local/bin`.
 
-The script checks the installed binary with `jv help` and prints a PATH hint if needed. To update, run `git pull` in your checkout and run the script again.
+The script checks the installed binary with `jv help` and prints a PATH hint if needed. Use [`jv upgrade`](#upgrade) for subsequent updates.
 
 ### Install a release binary
 
@@ -73,6 +73,23 @@ Starting in the current directory, `jv` walks upward to find the nearest `jv.jso
 Secret keys contain 1 to 255 characters and match `^[A-Z_][A-Z0-9_]*$`.
 
 > **Plaintext and deletion:** `get` prints a plaintext secret to stdout. `run` injects plaintext values into the child process's environment. `rm` deletes without confirmation.
+
+## upgrade
+
+```sh
+jv upgrade
+jv --version
+```
+
+Run `jv upgrade` from any directory to update the copy of `jv` you invoked. It reads the [CLI version on main](https://github.com/joshuaManlunas/jomans-vault/blob/main/apps/cli/version.json) and leaves the executable untouched when the installed version is equal or newer. Use `jv --version` to print the installed version offline.
+
+For an older version, `jv` downloads the matching release for your platform, verifies its SHA-256 checksum against `SHA256SUMS`, and checks the downloaded binary's version before replacing the executable. The install directory must be writable. If the release is still building or verification fails, the old binary stays in place and the command exits 1.
+
+Both installation methods support this command without Git, Bun, a vault login or a checkout. `JV_VERSION` and `JV_INSTALL_DIR` apply only to the installers. An upgrade leaves the separately distributed Varlock plugin alone.
+
+Source builds use the version from the checked-out branch. A feature branch can share a version with a different build on `main`. To switch back to the published build at the same version, rerun the release installer.
+
+If `jv help` does not list `upgrade`, rerun the [release installer](#install-a-release-binary) once or pull the latest `main` and rerun `./scripts/install-jv.sh`. Use the same install directory as before.
 
 ## login
 
@@ -266,6 +283,7 @@ jv get --help
 | `--project` | `login`, `run`, `export`, `mcp`, `ls`, `get`, `set`, `rm`, `history` | Override the linked project; on `login`, pre-fill the approval scope. |
 | `--env` | `login`, `link`, `run`, `export`, `mcp`, `ls`, `get`, `set`, `rm`, `history` | Override the linked environment; required on `link`; on `login`, pre-fill the approval scope. |
 | `--no-browser` | `login` | Print the approval URL without opening a browser. |
+| `--version` | `jv --version` | Print the installed CLI version. |
 | `--help` | All commands above, or `jv --help` | Print help. `jv help` is the equivalent command. |
 
 ## Exit codes

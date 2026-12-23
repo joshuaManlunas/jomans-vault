@@ -1,0 +1,58 @@
+name: Bump jv version
+
+"on":
+  pull_request_target:
+    branches: [main]
+    types: [opened, reopened, synchronize]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: jv-version-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  bump:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref != 'main' && github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+    steps:
+      # Run only the trusted base. Inspect the PR's Git objects as data.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - name: Calculate patch version
+        id: bump
+        run: |
+          version="$(bun scripts/cli-version.ts bump "$BASE_SHA" "$HEAD_SHA" "$PR_NUMBER")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Commit only the version file if the PR head is unchanged
+        if: steps.bump.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          VERSION: ${{ steps.bump.outputs.version }}
+          QUERY: |
+            mutation($repo: String!, $branch: String!, $sha: GitObjectID!, $title: String!, $contents: Base64String!) {
+              createCommitOnBranch(input: {
+                branch: {repositoryNameWithOwner: $repo, branchName: $branch}
+                expectedHeadOid: $sha
+                message: {headline: $title}
+                fileChanges: {additions: [{path: "apps/cli/version.json", contents: $contents}]}
+              }) { commit { oid } }
+            }
+        run: |
+          contents="$(base64 < apps/cli/version.json | tr -d '\n')"
+          gh api graphql -f query="$QUERY" -f repo="$GITHUB_REPOSITORY" -f branch="$BRANCH" -f sha="$HEAD_SHA" \
+            -f title="chore(cli): set jv version to $VERSION" \
+            -f contents="$contents"

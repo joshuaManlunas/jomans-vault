@@ -26,6 +26,24 @@ Direct pushes to `main` are not allowed. Every change lands through a pull reque
 3. Write clear commit messages and a PR description explaining **what** changed and **why**, and link the related issue (for example, `Closes #123`).
 4. Make sure all local validation checks pass before opening or updating the PR.
 
+### CLI versions and releases
+
+For PRs into `main`, the version workflow checks the CLI source, build scripts and inputs, shared environment-name rules, and both installers. Changes limited to docs, tests or unrelated app source do not trigger a bump. Shared inputs such as `bun.lock` count even when a dependency change also affects another app.
+
+On a branch in this repository, the bot commits the next patch to [`apps/cli/version.json`](apps/cli/version.json) when you open or update a qualifying PR. A higher version already on the branch is preserved. Pull the bot commit before pushing more work.
+
+The version check can fail on the original commit while the bot prepares the bump. On the new commit, select [Approve workflows to run](https://docs.github.com/en/actions/concepts/security/github_token#when-github_token-triggers-workflow-runs) in the PR if GitHub requests approval. This requires write access.
+
+For forks and Dependabot, the bot cannot write to the branch. After committing your changes, run the same calculation with a current base ref and your PR number, then commit the resulting version file.
+
+```sh
+bun scripts/cli-version.ts bump origin/main HEAD 123
+```
+
+The PR number in a generated version file prevents two concurrent bumps from merging silently under one version. If it conflicts, take the version file from the latest `main`, finish merging or rebasing, then push so the bot can calculate the next patch.
+
+When the version changes on `main`, successful CI triggers the [release workflow](.github/workflows/release.yml) for that exact commit. It creates the matching `vX.Y.Z` tag and publishes the four CLI binaries, Varlock plugin and `SHA256SUMS`. A release that fails after creating a draft requires inspection before retrying. Never overwrite a published release.
+
 ## Local setup
 
 1. Install dependencies with [Bun](https://bun.sh):
