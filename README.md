@@ -17,7 +17,7 @@ This project was created with [Better-T-Stack](https://github.com/AmanVarshney01
 
 ## Install the jv CLI
 
-With Git and [Bun](https://bun.sh) installed, clone this repository and run `./scripts/install-jv.sh` from the checkout. See [CLI installation](apps/fumadocs/content/docs/cli.mdx#install) for install locations and updates.
+With Git and [Bun](https://bun.sh) installed, clone this repository and run `./scripts/install-jv.sh` from the checkout. Run [`jv upgrade`](apps/fumadocs/content/docs/cli.mdx#upgrade) to update in place and `jv --version` to check the installed version. See [CLI installation](apps/fumadocs/content/docs/cli.mdx#install) for install locations and prebuilt binaries.
 
 ## Getting Started
 

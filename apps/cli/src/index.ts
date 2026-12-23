@@ -1,5 +1,6 @@
 import { parseArgs } from "node:util";
 
+import { version } from "../version.json";
 import {
   findLink,
   readRememberedUrl,
@@ -15,6 +16,7 @@ import { logout } from "./logout";
 import { mcp } from "./mcp";
 import { exportValues, run } from "./run";
 import { get, history, ls, rm, set } from "./secrets";
+import { upgrade } from "./upgrade";
 
 const secretCommands = { ls, get, set, rm, history };
 type SecretCommand = keyof typeof secretCommands;
@@ -22,6 +24,10 @@ const isSecretCommand = (
   command: string | undefined
 ): command is SecretCommand =>
   command !== undefined && Object.hasOwn(secretCommands, command);
+const isLinkedCommand = (
+  command: string | undefined
+): command is "login" | "run" | "export" =>
+  command === "login" || command === "run" || command === "export";
 
 const usage = `Usage: jv link <project> --env <env> [--url <url>]
        jv run [--project <p>] [--env <e>] [--url <u>] -- <cmd> [args...]
@@ -34,6 +40,8 @@ const usage = `Usage: jv link <project> --env <env> [--url <url>]
        jv set <KEY> [<value> | -] [--project <p>] [--env <e>] [--url <u>]
        jv rm <KEY> [--project <p>] [--env <e>] [--url <u>]
        jv history <KEY> [--project <p>] [--env <e>] [--url <u>]
+       jv upgrade
+       jv --version
        jv --help
        jv help
 
@@ -49,6 +57,7 @@ Commands:
   set      Store a secret value
   rm       Remove a secret without confirmation
   history  List a secret's versions
+  upgrade  Update this jv installation to the version on main
 
 For set, - stores stdin unchanged, including a trailing newline.
 Use printf '%s' to pipe a value without a trailing newline.
@@ -58,6 +67,7 @@ Flags:
   --project <p>  Override the linked project
   --env <e>      Override the linked environment
   --no-browser   Print the approval link without opening a browser
+  --version      Print the installed jv version
   --help         Show this help`;
 
 const parseCli = (argv: string[], separator: number) => {
@@ -106,6 +116,7 @@ const showHelp = (args: CliArgs, separator: number): boolean => {
       "run",
       "export",
       "mcp",
+      "upgrade",
       ...Object.keys(secretCommands),
     ].includes(command)
   );
@@ -235,6 +246,14 @@ const validateSecretArgs = (
 
 const validateCommandArgs = (args: CliArgs, separator: number) => {
   const [command] = args.positionals;
+  if (
+    command === "upgrade" &&
+    (args.positionals.length !== 1 ||
+      separator !== -1 ||
+      Object.keys(args.values).some((flag) => flag !== "help"))
+  ) {
+    throw new UsageError(usage);
+  }
   if (isSecretCommand(command)) {
     validateSecretArgs(args, command, separator);
   }
@@ -294,8 +313,12 @@ const main = async (): Promise<number> => {
     );
   }
   try {
-    const credentials = createCredentialStore(process.env);
     const argv = process.argv.slice(2);
+    if (argv.length === 1 && argv[0] === "--version") {
+      console.info(version);
+      return 0;
+    }
+    const credentials = createCredentialStore(process.env);
     const separator = argv.indexOf("--");
     const args = parseCli(argv, separator);
     const [command] = args.positionals;
@@ -303,6 +326,9 @@ const main = async (): Promise<number> => {
     if (showHelp(args, separator)) {
       console.info(usage);
       return 0;
+    }
+    if (command === "upgrade") {
+      return await upgrade();
     }
     if (command === "logout") {
       return await logoutCommand(args, separator, credentials);
@@ -318,7 +344,7 @@ const main = async (): Promise<number> => {
       return await linkedCommand(args, command, [], credentials);
     }
     if (
-      (command !== "login" && command !== "run" && command !== "export") ||
+      !isLinkedCommand(command) ||
       args.positionals.length !== 1 ||
       (command === "login" && separator !== -1) ||
       (command === "run" && (separator === -1 || separator === argv.length - 1))

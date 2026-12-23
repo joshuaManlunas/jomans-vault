@@ -3,6 +3,12 @@ name: Release jv
 "on":
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+  workflow_call:
+    inputs:
+      tag:
+        description: Version tag to create on the checked main commit
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -37,6 +43,25 @@ jobs:
         run: sha256sum -c SHA256SUMS
       - name: Smoke test Linux binary
         run: apps/cli/release/jv-linux-x64 help
+      - name: Verify automatic release version
+        if: github.ref_type != 'tag'
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != push ] || [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "automatic releases require a push to main" >&2
+            exit 1
+          fi
+          version="$(jq -er .version apps/cli/version.json)"
+          if [ "$TAG" != "v$version" ]; then
+            echo "tag $TAG does not match manifest version $version" >&2
+            exit 1
+          fi
+          binary="$(apps/cli/release/jv-linux-x64 --version)"
+          if [ "$binary" != "$version" ]; then
+            echo "binary version $binary does not match manifest version $version" >&2
+            exit 1
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: jv-release
@@ -50,7 +75,8 @@ jobs:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
-      TAG: ${{ github.ref_name }}
+      TAG: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
+      AUTO: ${{ github.ref_type != 'tag' }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -60,22 +86,61 @@ jobs:
         working-directory: release
         run: sha256sum -c SHA256SUMS
       - name: Refuse an existing release, including drafts
+        id: existing
         run: |
-          if ! gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name' > existing-tags; then
+          if ! gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | "\(.tag_name) \(.draft)"' > existing-releases; then
             echo "Failed to check existing releases" >&2
             exit 1
           fi
-          if grep -Fxq -- "$TAG" existing-tags; then
-            echo "A release already exists for $TAG (draft or published); refusing to overwrite it" >&2
+          if grep -Fxq -- "$TAG true" existing-releases || grep -Fxq -- "$TAG false" existing-releases; then
+            # A rerun of an automatic release that already published has nothing left to do.
+            if [ "$AUTO" = true ] && ! grep -Fxq -- "$TAG true" existing-releases; then
+              echo "published=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "A release already exists for $TAG (draft or published); refusing to overwrite it" >&2
+              exit 1
+            fi
+          fi
+      - name: Create the version tag on the checked commit
+        if: github.ref_type != 'tag'
+        env:
+          PUBLISHED: ${{ steps.existing.outputs.published }}
+        run: |
+          if ! gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq '.[] | "\(.ref) \(.object.type) \(.object.sha)"' > matching-refs; then
+            echo "Failed to check existing tags" >&2
+            exit 1
+          fi
+          read -r type sha < <(awk -v ref="refs/tags/$TAG" '$1 == ref { print $2, $3 }' matching-refs) || true
+          if [ -z "$sha" ]; then
+            if [ "$PUBLISHED" = true ]; then
+              echo "Refusing to recreate the missing tag for a published release" >&2
+              exit 1
+            fi
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA" > /dev/null
+            exit 0
+          fi
+          if [ "$type" = tag ]; then
+            sha="$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$sha" --jq .object.sha)"
+          fi
+          if [ "$sha" != "$GITHUB_SHA" ]; then
+            echo "tag $TAG already points at $sha, not $GITHUB_SHA" >&2
             exit 1
           fi
       - name: Create draft with all assets, then publish
+        if: steps.existing.outputs.published != 'true'
         working-directory: release
         run: |
+          # Let GitHub use commit dates and versions even if CI finishes out of order.
+          latest=legacy
           prerelease=()
           case "$TAG" in
-            *-*) prerelease=(--prerelease) ;;
+            *-*) prerelease=(--prerelease); latest=false ;;
           esac
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --generate-notes --draft "${prerelease[@]}" \
             jv-darwin-arm64 jv-darwin-x64 jv-linux-x64 jv-linux-arm64 varlock-plugin.cjs SHA256SUMS
-          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+          id="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json databaseId,isDraft --jq 'select(.isDraft) | .databaseId')"
+          if ! [[ "$id" =~ ^[0-9]+$ ]]; then
+            echo "Failed to identify the draft for $TAG" >&2
+            exit 1
+          fi
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$id" -F draft=false -f make_latest="$latest" --silent

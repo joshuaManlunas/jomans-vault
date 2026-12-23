@@ -11,6 +11,8 @@ permissions:
 jobs:
   checks:
     runs-on: ubuntu-latest
+    outputs:
+      jv_tag: ${{ steps.jv.outputs.tag }}
     services:
       postgres:
         image: postgres:18
@@ -31,9 +33,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
+      - name: Check jv version
+        id: jv
+        if: github.event_name == 'push' || github.base_ref == 'main'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          tag="$(bun scripts/cli-version.ts check "$BASE_SHA" "$HEAD_SHA")"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - name: Check installer shell script
         run: shellcheck install.sh scripts/install-jv.sh
       - name: Install dependencies
@@ -46,3 +58,12 @@ jobs:
         run: bun run build
       - name: Test
         run: bun run test
+
+  release-jv:
+    needs: checks
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.checks.outputs.jv_tag != ''
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.checks.outputs.jv_tag }}
