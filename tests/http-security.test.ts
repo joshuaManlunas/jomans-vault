@@ -1,16 +1,48 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { fileURLToPath } from "node:url";
 
-const serverEntry = new URL(
-  "../apps/web/.output/server/index.mjs",
-  import.meta.url
-);
+const webDirectory = new URL("../apps/web/", import.meta.url);
+const serverEntry = new URL(".output/server/index.mjs", webDirectory);
+const environment = {
+  PATH: process.env.PATH,
+  HOME: process.env.HOME,
+  TMPDIR: process.env.TMPDIR,
+  BUN_RUNTIME_TRANSPILER_CACHE_PATH:
+    process.env.BUN_RUNTIME_TRANSPILER_CACHE_PATH,
+  NODE_ENV: "production",
+  HOST: "127.0.0.1",
+  PORT: "0",
+  NO_COLOR: "1",
+  BETTER_AUTH_SECRET: "http-test-placeholder-secret-0000000000",
+  BETTER_AUTH_URL: "https://vault.example.test",
+  DATABASE_URL: "postgresql://unused@127.0.0.1:1/unused",
+  VAULT_MASTER_KEY: Buffer.alloc(32).toString("base64"),
+};
 let server: ReturnType<typeof Bun.spawn> | undefined;
 let output: Promise<void>[] = [];
 let baseURL: string;
 
 beforeAll(async () => {
-  if (!(await Bun.file(serverEntry).exists())) {
-    throw new Error("Build the web application before running its HTTP tests.");
+  // Build directly so standalone tests exercise current source even when
+  // Turbo has cached a build without restoring the Nitro server output.
+  const build = Bun.spawn([process.execPath, "run", "build"], {
+    cwd: fileURLToPath(webDirectory),
+    env: environment,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const buildTimer = setTimeout(() => build.kill(), 90_000);
+  try {
+    const [code, stdout, stderr] = await Promise.all([
+      build.exited,
+      new Response(build.stdout).text(),
+      new Response(build.stderr).text(),
+    ]);
+    if (code !== 0) {
+      throw new Error(`Web test build failed (${code}): ${stderr || stdout}`);
+    }
+  } finally {
+    clearTimeout(buildTimer);
   }
   const ready = Promise.withResolvers<string>();
   let logs = "";
@@ -24,19 +56,9 @@ beforeAll(async () => {
       }
     }
   };
-  const child = Bun.spawn(["node", serverEntry.pathname], {
-    cwd: new URL("../apps/web", import.meta.url).pathname,
-    env: {
-      PATH: process.env.PATH,
-      NODE_ENV: "production",
-      HOST: "127.0.0.1",
-      PORT: "0",
-      NO_COLOR: "1",
-      BETTER_AUTH_SECRET: "http-test-placeholder-secret-0000000000",
-      BETTER_AUTH_URL: "https://vault.example.test",
-      DATABASE_URL: "postgresql://unused@127.0.0.1:1/unused",
-      VAULT_MASTER_KEY: Buffer.alloc(32).toString("base64"),
-    },
+  const child = Bun.spawn(["node", fileURLToPath(serverEntry)], {
+    cwd: fileURLToPath(webDirectory),
+    env: environment,
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -55,7 +77,7 @@ beforeAll(async () => {
   } finally {
     clearTimeout(timer);
   }
-}, 20_000);
+}, 120_000);
 
 afterAll(async () => {
   server?.kill();
