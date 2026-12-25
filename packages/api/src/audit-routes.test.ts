@@ -91,7 +91,12 @@ const request = async (
   await handler(
     new Request(`${baseURL}/api/v1${path}`, {
       method,
-      headers: { ...metadata, "Content-Type": "application/json", ...headers },
+      headers: {
+        ...metadata,
+        Origin: baseURL,
+        "Content-Type": "application/json",
+        ...headers,
+      },
       body: body === undefined ? undefined : JSON.stringify(body),
     }),
     peerAddress
@@ -328,6 +333,7 @@ test.each([
   });
   const slug = `audit-ip-${crypto.randomUUID()}`;
   headers.set("Content-Type", "application/json");
+  headers.set("Origin", baseURL);
   headers.set("cookie", owner.user.cookie);
   const response = await trustedHandler(
     new Request(`${baseURL}/api/v1/projects`, {

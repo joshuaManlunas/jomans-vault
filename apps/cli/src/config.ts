@@ -5,6 +5,7 @@ import pathModule from "node:path";
 import * as z from "zod";
 
 import { UsageError } from "./errors";
+import { writePrivateJson } from "./private-file";
 
 export const configDir = (env: NodeJS.ProcessEnv): string =>
   pathModule.join(
@@ -22,16 +23,6 @@ export const readJson = async (path: string): Promise<unknown> => {
       return null;
     }
     throw error;
-  }
-};
-
-export const writePrivateJson = async (path: string, value: unknown) => {
-  const file = await open(path, "w", 0o600);
-  try {
-    await file.chmod(0o600);
-    await file.writeFile(`${JSON.stringify(value)}\n`);
-  } finally {
-    await file.close();
   }
 };
 

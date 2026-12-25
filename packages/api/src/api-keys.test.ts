@@ -60,6 +60,7 @@ const listPath = `${envPath}/secrets`;
 const valuePath = `${listPath}/TOKEN`;
 const peerAddress = "192.0.2.10";
 const requestMetadata = {
+  Origin: baseURL,
   "User-Agent": "Scoped key test",
 };
 interface TestUser {

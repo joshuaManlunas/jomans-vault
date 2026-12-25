@@ -73,6 +73,18 @@ Opening a CLI login request allows 20 opens per client and 500 globally in a sli
 
 Accepted opens delete up to 100 requests that expired more than one hour ago. Requests remain available during that one-hour retention period after expiry, and cleanup never deletes or revokes issued API keys.
 
+## Browser and HTTP protections
+
+REST (`/api/v1`) and browser RPC (`/api/rpc`) validate request origins against the origin in `BETTER_AUTH_URL`, including behind a reverse proxy. Cross-origin and opaque origins are rejected, as are cross-site and sibling-site Fetch Metadata values. A state-changing request with a session cookie must establish a same-origin source through `Origin`, same-origin Fetch Metadata, or a matching `Referer`. Scripts that use session cookies must send a matching `Origin`; CLI API-key requests and anonymous CLI login requests need no additional headers.
+
+Both transports cap request bodies at 1 MiB before authentication and JSON parsing. The actual streamed byte count is checked even when `Content-Length` is absent or misleading. This permits the existing 64 KiB secret-value limit, including JSON escaping. Oversized requests return `413` without calling the application handler.
+
+Application responses use `Cache-Control: private, no-store`, `Referrer-Policy: no-referrer`, and `X-Content-Type-Options: nosniff`. Frame embedding is denied through both `X-Frame-Options` and CSP `frame-ancestors`; CSP also restricts base URLs to the same origin and disables object embeds. This is a limited CSP, not a restriction on script execution. These controls do not add prompts or change normal sign-in, secret editing, or CLI approval steps.
+
+## Local CLI storage
+
+The CLI prefers the OS keychain and falls back to a private credential file when the keychain is unavailable. Private JSON files are written to an exclusively created temporary file with mode `0600`, flushed, and renamed over the destination. A failed serialization leaves the previous file intact. Replacing an existing symlink or hard link does not overwrite or change permissions on its target. As before, the fallback credential directory is restricted to its owner. These controls do not protect against another process running as the same OS user.
+
 ## What the vault does not protect against
 
 - **A compromised server or host.** The server holds the master key and can decrypt values. An attacker controlling it can access plaintext.

@@ -115,6 +115,7 @@ const request = async (
       method,
       headers: {
         ...requestMetadata,
+        Origin: baseURL,
         "Content-Type": "application/json",
         ...headers,
       },

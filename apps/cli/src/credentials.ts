@@ -3,8 +3,9 @@ import pathModule from "node:path";
 
 import * as z from "zod";
 
-import { configDir, readJson, writePrivateJson } from "./config";
+import { configDir, readJson } from "./config";
 import { UsageError } from "./errors";
+import { writePrivateJson } from "./private-file";
 
 export type StoredLocation =
   | { kind: "keychain" }

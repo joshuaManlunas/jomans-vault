@@ -125,6 +125,7 @@ export const startVault = async (): Promise<Vault> => {
         const headers = new Headers({ "Content-Type": "application/json" });
         if (options.cookie) {
           headers.set("cookie", options.cookie);
+          headers.set("Origin", url);
         }
         if (options.apiKey) {
           headers.set("x-api-key", options.apiKey);
