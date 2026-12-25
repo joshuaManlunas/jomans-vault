@@ -202,6 +202,24 @@ test("a broken body stream returns a generic error without calling the handler",
   expect(await response.text()).not.toContain("PRIVATE_STREAM_ERROR");
 });
 
+test("buffered requests retain the caller's cancellation signal", async () => {
+  const controller = new AbortController();
+  const response = await secureVaultRequest(
+    new Request(`${origin}/api/v1/projects`, {
+      method: "POST",
+      body: "{}",
+      signal: controller.signal,
+    }),
+    origin,
+    (request) => {
+      controller.abort();
+      expect(request.signal.aborted).toBe(true);
+      return new Response("accepted");
+    }
+  );
+  expect(response.status).toBe(200);
+});
+
 test("security headers preserve cookies, response data and status", async () => {
   const response = secureVaultResponse(
     new Response("private page", {

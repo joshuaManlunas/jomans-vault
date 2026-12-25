@@ -79,6 +79,8 @@ REST (`/api/v1`) and browser RPC (`/api/rpc`) validate request origins against t
 
 Both transports cap request bodies at 1 MiB before authentication and JSON parsing. The actual streamed byte count is checked even when `Content-Length` is absent or misleading. This permits the existing 64 KiB secret-value limit, including JSON escaping. Oversized requests return `413` without calling the application handler.
 
+TanStack server functions retain the framework's same-origin CSRF middleware alongside the global security headers. This check is limited to server-function requests, so headerless CLI requests to REST endpoints remain supported.
+
 Application responses use `Cache-Control: private, no-store`, `Referrer-Policy: no-referrer`, and `X-Content-Type-Options: nosniff`. Frame embedding is denied through both `X-Frame-Options` and CSP `frame-ancestors`; CSP also restricts base URLs to the same origin and disables object embeds. This is a limited CSP, not a restriction on script execution. These controls do not add prompts or change normal sign-in, secret editing, or CLI approval steps.
 
 ## Local CLI storage

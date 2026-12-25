@@ -71,10 +71,11 @@ const limitBody = async (request: Request): Promise<Request | Response> => {
   }
   const headers = new Headers(request.headers);
   headers.set("Content-Length", String(size));
-  return new Request(request, {
+  return new Request(request.url, {
     method: request.method,
     headers,
     body: buffer.subarray(0, size),
+    signal: request.signal,
   });
 };
 

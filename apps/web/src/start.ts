@@ -1,5 +1,9 @@
 import { secureVaultResponse } from "@jomans-vault/api/http-security";
-import { createMiddleware, createStart } from "@tanstack/react-start";
+import {
+  createCsrfMiddleware,
+  createMiddleware,
+  createStart,
+} from "@tanstack/react-start";
 
 const securityHeaders = createMiddleware().server(
   async ({ next: handleRequest }) => {
@@ -8,6 +12,10 @@ const securityHeaders = createMiddleware().server(
   }
 );
 
+const serverFunctionCsrf = createCsrfMiddleware({
+  filter: (context) => context.handlerType === "serverFn",
+});
+
 export const startInstance = createStart(() => ({
-  requestMiddleware: [securityHeaders],
+  requestMiddleware: [securityHeaders, serverFunctionCsrf],
 }));
