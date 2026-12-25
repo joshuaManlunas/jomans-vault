@@ -1,8 +1,20 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import {
+  mkdtemp,
+  readFile,
+  readdir,
+  readlink,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import pathModule from "node:path";
 import { fileURLToPath } from "node:url";
 
 const webDirectory = new URL("../apps/web/", import.meta.url);
-const serverEntry = new URL(".output/server/index.mjs", webDirectory);
+const productionOutput = fileURLToPath(new URL(".output", webDirectory));
 const environment = {
   PATH: process.env.PATH,
   HOME: process.env.HOME,
@@ -21,16 +33,80 @@ const environment = {
 let server: ReturnType<typeof Bun.spawn> | undefined;
 let output: Promise<void>[] = [];
 let baseURL: string;
+let fixture: string | undefined;
+let outputBefore: string | null;
+
+const snapshot = async (directory: string): Promise<string | null> => {
+  let entries;
+  try {
+    entries = await readdir(directory, { withFileTypes: true });
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+      return null;
+    }
+    throw error;
+  }
+  const files = await Promise.all(
+    entries
+      .toSorted((left, right) => left.name.localeCompare(right.name))
+      .map(async (entry) => {
+        const path = pathModule.join(directory, entry.name);
+        let fingerprint;
+        if (entry.isDirectory()) {
+          fingerprint = await snapshot(path);
+        } else if (entry.isSymbolicLink()) {
+          fingerprint = `symlink:${await readlink(path)}`;
+        } else {
+          fingerprint = createHash("sha256")
+            .update(await readFile(path))
+            .digest("hex");
+        }
+        return [entry.name, fingerprint];
+      })
+  );
+  return JSON.stringify(files);
+};
 
 beforeAll(async () => {
-  // Build directly so standalone tests exercise current source even when
-  // Turbo has cached a build without restoring the Nitro server output.
-  const build = Bun.spawn([process.execPath, "run", "build"], {
-    cwd: fileURLToPath(webDirectory),
-    env: environment,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
+  outputBefore = await snapshot(productionOutput);
+  fixture = await mkdtemp(pathModule.join(tmpdir(), "jv-http-security-"));
+  await symlink(
+    fileURLToPath(new URL("node_modules", webDirectory)),
+    pathModule.join(fixture, "node_modules"),
+    "dir"
+  );
+  const fixtureOutput = pathModule.join(fixture, "output");
+  const configPath = pathModule.join(fixture, "vite.config.mjs");
+  await writeFile(
+    configPath,
+    `import config from ${JSON.stringify(fileURLToPath(new URL("vite.config.ts", webDirectory)))};
+export default {
+  ...config,
+  cacheDir: ${JSON.stringify(pathModule.join(fixture, "cache"))},
+  build: { ...config.build, outDir: ${JSON.stringify(pathModule.join(fixture, "client"))} },
+  nitro: {
+    ...config.nitro,
+    buildDir: ${JSON.stringify(pathModule.join(fixture, "build"))},
+    output: {
+      dir: ${JSON.stringify(fixtureOutput)},
+      serverDir: ${JSON.stringify(pathModule.join(fixtureOutput, "server"))},
+      publicDir: ${JSON.stringify(pathModule.join(fixtureOutput, "public"))},
+    },
+  },
+};
+`
+  );
+  // Build current source into disposable output, independent of Turbo's cache
+  // and of any existing production bundle in the checkout.
+  const build = Bun.spawn(
+    [process.execPath, "run", "build", "--config", configPath],
+    {
+      cwd: fileURLToPath(webDirectory),
+      env: environment,
+      stdout: "pipe",
+      stderr: "pipe",
+    }
+  );
   const buildTimer = setTimeout(() => build.kill(), 90_000);
   try {
     const [code, stdout, stderr] = await Promise.all([
@@ -56,12 +132,15 @@ beforeAll(async () => {
       }
     }
   };
-  const child = Bun.spawn(["node", fileURLToPath(serverEntry)], {
-    cwd: fileURLToPath(webDirectory),
-    env: environment,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
+  const child = Bun.spawn(
+    ["node", pathModule.join(fixtureOutput, "server/index.mjs")],
+    {
+      cwd: fileURLToPath(webDirectory),
+      env: environment,
+      stdout: "pipe",
+      stderr: "pipe",
+    }
+  );
   server = child;
   output = [consume(child.stdout), consume(child.stderr)];
   const exited = async () => {
@@ -80,9 +159,19 @@ beforeAll(async () => {
 }, 120_000);
 
 afterAll(async () => {
-  server?.kill();
-  await server?.exited;
-  await Promise.all(output);
+  try {
+    server?.kill();
+    await server?.exited;
+    await Promise.all(output);
+  } finally {
+    if (fixture) {
+      await rm(fixture, { recursive: true, force: true });
+    }
+  }
+});
+
+test("HTTP fixtures preserve the configured production build", async () => {
+  expect(await snapshot(productionOutput)).toBe(outputBefore);
 });
 
 const untrustedSources: {
