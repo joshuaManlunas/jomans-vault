@@ -15,6 +15,10 @@ import { fileURLToPath } from "node:url";
 
 const webDirectory = new URL("../apps/web/", import.meta.url);
 const productionOutput = fileURLToPath(new URL(".output", webDirectory));
+const previewManifest = new URL(
+  "node_modules/.nitro/last-build.json",
+  webDirectory
+);
 const environment = {
   PATH: process.env.PATH,
   HOME: process.env.HOME,
@@ -35,6 +39,18 @@ let output: Promise<void>[] = [];
 let baseURL: string;
 let fixture: string | undefined;
 let outputBefore: string | null;
+let previewBefore: Buffer | null;
+
+const readPreviewManifest = async (): Promise<Buffer | null> => {
+  try {
+    return await readFile(previewManifest);
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+      return null;
+    }
+    throw error;
+  }
+};
 
 const snapshot = async (directory: string): Promise<string | null> => {
   let entries;
@@ -69,6 +85,7 @@ const snapshot = async (directory: string): Promise<string | null> => {
 
 beforeAll(async () => {
   outputBefore = await snapshot(productionOutput);
+  previewBefore = await readPreviewManifest();
   fixture = await mkdtemp(pathModule.join(tmpdir(), "jv-http-security-"));
   await symlink(
     fileURLToPath(new URL("node_modules", webDirectory)),
@@ -119,6 +136,10 @@ export default {
     }
   } finally {
     clearTimeout(buildTimer);
+    // Nitro records preview metadata outside its configured build directory.
+    await (previewBefore === null
+      ? rm(previewManifest, { force: true })
+      : writeFile(previewManifest, previewBefore));
   }
   const ready = Promise.withResolvers<string>();
   let logs = "";
@@ -172,6 +193,10 @@ afterAll(async () => {
 
 test("HTTP fixtures preserve the configured production build", async () => {
   expect(await snapshot(productionOutput)).toBe(outputBefore);
+});
+
+test("HTTP fixtures preserve Nitro preview metadata", async () => {
+  expect(await readPreviewManifest()).toEqual(previewBefore);
 });
 
 const untrustedSources: {
