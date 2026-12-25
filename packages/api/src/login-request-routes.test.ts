@@ -93,7 +93,11 @@ const request = async (
   await handler(
     new Request(`${baseURL}/api/v1${path}`, {
       method,
-      headers: { "Content-Type": "application/json", ...headers },
+      headers: {
+        Origin: baseURL,
+        "Content-Type": "application/json",
+        ...headers,
+      },
       body: body === undefined ? undefined : JSON.stringify(body),
     }),
     clientAddress

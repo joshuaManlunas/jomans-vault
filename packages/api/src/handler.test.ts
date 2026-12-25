@@ -256,6 +256,7 @@ let userA: TestUser;
 let userB: TestUser;
 const peerAddress = "192.0.2.1";
 const requestMetadata = {
+  Origin: baseURL,
   "User-Agent": "Vault API test",
 };
 const keyBytes = parseMasterKey(masterKey);
@@ -366,6 +367,29 @@ const firstRow = <T>(rows: T[]): T => {
   assert.ok(row);
   return row;
 };
+
+test.each([undefined, "null", "https://attacker.example"])(
+  "session mutations with an untrusted origin %s create no project or audit event",
+  async (origin) => {
+    const before = await listProjects();
+    const auditsBefore = await eventCount();
+    const response = await handler(
+      new Request(`${baseURL}/api/v1/projects`, {
+        method: "POST",
+        headers: {
+          cookie: userA.cookie,
+          "Content-Type": "application/json",
+          ...(origin === undefined ? {} : { Origin: origin }),
+        },
+        body: JSON.stringify({ slug: "csrf-rejected", name: "Rejected" }),
+      })
+    );
+    expect(response.status).toBe(403);
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(await listProjects()).toEqual(before);
+    expect(await eventCount()).toBe(auditsBefore);
+  }
+);
 
 test("projects support create, list, rename, delete and slug reuse", async () => {
   const createResponse = await projectRequest("POST", "", {
@@ -2850,7 +2874,11 @@ test("secret writes are rate limited per user across write routes and API keys, 
   const keyResponse = await handler(
     new Request(`${baseURL}/api/v1/api-keys`, {
       method: "POST",
-      headers: { cookie: writer.cookie, "Content-Type": "application/json" },
+      headers: {
+        cookie: writer.cookie,
+        Origin: baseURL,
+        "Content-Type": "application/json",
+      },
       body: JSON.stringify({
         name: "CI",
         scope: { projects: { [projectSlug]: ["dev"] } },
